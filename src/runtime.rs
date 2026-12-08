@@ -1,26 +1,21 @@
-//! In the game: hooks the title's libHttpClient import slots to read achievement updates,
-//! keeps the progress file, and shows the toast and the list in topmost windows over the game.
-use crate::draw::{self, Canvas};
-use crate::state::{self, Progress};
+//! In the game: paths, settings, the hook, larp's own record, and the windows over the game.
+use crate::config::{self, Config};
+use crate::gfx::{Canvas, Image};
+use crate::i18n::{self, Lang};
+use crate::pack::{self, Pack};
+use crate::progress::{self, Progress};
+use crate::ui::{self, Filter, ListState};
 use crate::win::*;
-use std::ffi::{c_char, c_void, CStr};
+use std::collections::{HashMap, VecDeque};
+use std::ffi::c_void;
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-// Import slot RVAs in game_scarlett_master.exe (libHttpClient.GDK.dll thunks), see iat-notes.txt.
-const SLOT_SET_BODY_BYTES: usize = 0x6794070;
-const SLOT_SET_BODY_STRING: usize = 0x6794078;
-// Exports of libhttpclient.gdk.dll: both slots must lead into one libHttpClient image at these
-// offsets, else this is another game or library build and nothing is touched.
-const RVA_SET_BODY_BYTES: usize = 0x2d10;
-const RVA_SET_BODY_STRING: usize = 0x5c00;
-
-static TX: OnceLock<Mutex<Sender<(u32, u32)>>> = OnceLock::new();
 static LOG: Mutex<Option<std::fs::File>> = Mutex::new(None);
-static mut ORIG_BYTES: usize = 0;
-static mut ORIG_STRING: usize = 0;
+static TX: OnceLock<Mutex<Sender<(u32, u32)>>> = OnceLock::new();
 
 pub fn log(line: &str) {
     if let Ok(mut g) = LOG.lock() {
@@ -34,98 +29,44 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-fn on_body(b: &[u8]) {
-    // Only achievement bodies are parsed; everything else passes untouched.
-    if b.len() > 64 * 1024 || !b.windows(14).any(|w| w == b"progressUpdate") {
+fn local() -> PathBuf {
+    PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into()))
+}
+
+/// `%LOCALAPPDATA%\larp\achievements`, beside larp's own folders (`ACH_DIR` for tests).
+pub fn data_dir() -> PathBuf {
+    if let Ok(d) = std::env::var("ACH_DIR") {
+        return PathBuf::from(d);
+    }
+    local().join("larp").join("achievements")
+}
+
+/// v1 kept its data in `%LOCALAPPDATA%\victory\Achievements`: progress and own icons move over once.
+fn migrate(dir: &Path) {
+    let old = local().join("victory").join("Achievements");
+    let new_progress = dir.join("progress.txt");
+    if new_progress.exists() || !old.join("progress.txt").exists() {
         return;
     }
-    if let (Ok(s), Some(tx)) = (std::str::from_utf8(b), TX.get()) {
-        for u in state::parse_update(s) {
-            let _ = tx.lock().map(|t| t.send(u));
-        }
+    let _ = std::fs::create_dir_all(dir.join("icons"));
+    let _ = std::fs::copy(old.join("progress.txt"), &new_progress);
+    for e in std::fs::read_dir(old.join("icons")).into_iter().flatten().flatten() {
+        let _ = std::fs::copy(e.path(), dir.join("icons").join(e.file_name()));
     }
+    log("moved progress and own icons over from the v1 folder");
 }
 
-unsafe extern "system" fn set_body_bytes(call: *mut c_void, body: *const u8, size: u32) -> i32 {
-    if !body.is_null() {
-        on_body(std::slice::from_raw_parts(body, size as usize));
+fn read_text(p: &Path) -> Option<String> {
+    let b = std::fs::read(p).ok()?;
+    if b.starts_with(&[0xff, 0xfe]) {
+        let u: Vec<u16> = b[2..].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+        return String::from_utf16(&u).ok();
     }
-    let f: unsafe extern "system" fn(*mut c_void, *const u8, u32) -> i32 = std::mem::transmute(ORIG_BYTES);
-    f(call, body, size)
+    Some(String::from_utf8_lossy(&b).into_owned())
 }
 
-unsafe extern "system" fn set_body_string(call: *mut c_void, body: *const c_char) -> i32 {
-    if !body.is_null() {
-        on_body(CStr::from_ptr(body).to_bytes());
-    }
-    let f: unsafe extern "system" fn(*mut c_void, *const c_char) -> i32 = std::mem::transmute(ORIG_STRING);
-    f(call, body)
-}
-
-unsafe fn find_image() -> Option<usize> {
-    let mut mods = vec![std::ptr::null_mut::<c_void>(); 1024];
-    let mut needed = 0u32;
-    if K32EnumProcessModules(GetCurrentProcess(), mods.as_mut_ptr(), (mods.len() * 8) as u32, &mut needed) == 0 {
-        return None;
-    }
-    for &m in &mods[..(needed as usize / 8).min(mods.len())] {
-        let mut name = [0u16; 260];
-        let n = K32GetModuleBaseNameW(GetCurrentProcess(), m, name.as_mut_ptr(), 260) as usize;
-        if String::from_utf16_lossy(&name[..n]).to_ascii_lowercase().starts_with("larp-image-") {
-            return Some(m as usize);
-        }
-    }
-    None
-}
-
-/// Committed, readable memory (a slot still holding a name RVA points nowhere).
-unsafe fn readable(a: usize) -> bool {
-    let mut mbi = [0usize; 6];
-    if a < 0x10000 || VirtualQuery(a as *const c_void, &mut mbi, 48) == 0 {
-        return false;
-    }
-    let (state, protect) = (mbi[4] as u32, (mbi[4] >> 32) as u32);
-    state == 0x1000 && protect != 0 && protect & 0x101 == 0
-}
-
-unsafe fn patch(slot: usize, hook: usize) -> usize {
-    let p = slot as *mut usize;
-    let mut old = 0u32;
-    VirtualProtect(p.cast(), 8, 0x04, &mut old);
-    let orig = p.read_volatile();
-    p.write_volatile(hook);
-    VirtualProtect(p.cast(), 8, old, &mut old);
-    orig
-}
-
-unsafe fn install_hooks() {
-    let image = loop {
-        if let Some(b) = find_image() {
-            break b;
-        }
-        std::thread::sleep(Duration::from_millis(200));
-    };
-    let slot = image + SLOT_SET_BODY_BYTES;
-    let started = Instant::now();
-    loop {
-        let base = (slot as *const usize).read_volatile().wrapping_sub(RVA_SET_BODY_BYTES);
-        if readable(base) && (base as *const u16).read() == 0x5a4d {
-            let other = ((image + SLOT_SET_BODY_STRING) as *const usize).read_volatile().wrapping_sub(RVA_SET_BODY_STRING);
-            if other != base {
-                log("unknown game or libHttpClient build (import slots do not match); achievements off");
-                return;
-            }
-            break;
-        }
-        if started.elapsed() > Duration::from_secs(600) {
-            log("libHttpClient slots never bound (unknown game build?); achievements off");
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    ORIG_BYTES = patch(slot, set_body_bytes as *const () as usize);
-    ORIG_STRING = patch(image + SLOT_SET_BODY_STRING, set_body_string as *const () as usize);
-    log(&format!("hooks in place (image {image:#x})"));
+fn language(cfg: &Config) -> Lang {
+    i18n::choose(Some(&cfg.language), &ui_languages())
 }
 
 // ---- windows over the game ----
@@ -158,7 +99,7 @@ fn game_window() -> HANDLE {
     best.0
 }
 
-/// Client rect of the game window in screen pixels.
+/// The game window's client area in screen pixels.
 fn client(h: HANDLE) -> Option<RECT> {
     unsafe {
         if h.is_null() || IsIconic(h) != 0 {
@@ -172,39 +113,56 @@ fn client(h: HANDLE) -> Option<RECT> {
     }
 }
 
-fn layer(win: HANDLE, c: &Canvas, x: i32, y: i32, alpha: u8) {
+/// Shows `c` in the layered window `win` at (x, y) with opacity `alpha`.
+fn present(win: HANDLE, c: &[u32], cw: usize, ch: usize, x: i32, y: i32, alpha: u8) {
     unsafe {
-        let blend = BLENDFUNCTION { op: 0, flags: 0, alpha, format: 1 };
-        let pos = POINT { x, y };
-        let size = SIZE { cx: c.w, cy: c.h };
-        let src = POINT::default();
-        UpdateLayeredWindow(win, std::ptr::null_mut(), &pos, &size, c.dc, &src, 0, &blend, 2);
-        SetWindowPos(win, -1isize as HANDLE, 0, 0, 0, 0, 0x1 | 0x2 | 0x10 | 0x40); // topmost, no move/size/activate, show
+        let bi = BITMAPINFOHEADER { size: 40, width: cw as i32, height: -(ch as i32), planes: 1, bit_count: 32, compression: 0,
+            size_image: 0, xppm: 0, yppm: 0, clr_used: 0, clr_important: 0 };
+        let dc = CreateCompatibleDC(std::ptr::null_mut());
+        let mut bits: *mut c_void = std::ptr::null_mut();
+        let bmp = CreateDIBSection(dc, &bi, 0, &mut bits, std::ptr::null_mut(), 0);
+        if !bmp.is_null() && !bits.is_null() {
+            std::ptr::copy_nonoverlapping(c.as_ptr(), bits as *mut u32, cw * ch);
+            let old = SelectObject(dc, bmp);
+            let blend = BLENDFUNCTION { op: 0, flags: 0, alpha, format: 1 };
+            let pos = POINT { x, y };
+            let size = SIZE { cx: cw as i32, cy: ch as i32 };
+            let src = POINT::default();
+            UpdateLayeredWindow(win, std::ptr::null_mut(), &pos, &size, dc, &src, 0, &blend, 2);
+            // topmost, no move/size/activate, show
+            SetWindowPos(win, -1isize as HANDLE, 0, 0, 0, 0, 0x1 | 0x2 | 0x10 | 0x40);
+            SelectObject(dc, old);
+            DeleteObject(bmp);
+        }
+        DeleteDC(dc);
     }
 }
 
 fn new_window(class: &[u16]) -> HANDLE {
-    // layered | transparent (clicks pass) | topmost | toolwindow | noactivate
+    // layered | transparent (clicks pass through) | topmost | tool window | no activate
     unsafe {
-        CreateWindowExW(0x80000 | 0x20 | 0x8 | 0x80 | 0x0800_0000, class.as_ptr(), class.as_ptr(), 0x8000_0000,
-            0, 0, 1, 1, std::ptr::null_mut(), std::ptr::null_mut(), GetModuleHandleW(std::ptr::null()), std::ptr::null_mut())
+        CreateWindowExW(0x80000 | 0x20 | 0x8 | 0x80 | 0x0800_0000, class.as_ptr(), class.as_ptr(), 0x8000_0000, 0, 0, 1, 1,
+            std::ptr::null_mut(), std::ptr::null_mut(), GetModuleHandleW(std::ptr::null()), std::ptr::null_mut())
     }
 }
 
-/// An Xbox-like two-note chime (synthesised), as an in-memory WAV.
-fn chime() -> Vec<u8> {
+/// The mod's own unlock sound: two rising bell-like notes, synthesised, as an in-memory WAV.
+fn chime() -> Vec<u16> {
     let rate = 44100u32;
-    let n = (rate as f32 * 1.1) as usize;
+    let n = (rate as f32 * 1.2) as usize;
     let mut pcm = Vec::with_capacity(n * 2);
     for i in 0..n {
         let t = i as f32 / rate as f32;
         let note = |start: f32, f: f32| {
-            if t < start { return 0.0; }
+            if t < start {
+                return 0.0;
+            }
             let u = t - start;
-            let env = (u / 0.006).min(1.0) * (-u / 0.28).exp();
-            env * ((std::f32::consts::TAU * f * u).sin() + 0.3 * (std::f32::consts::TAU * 2.0 * f * u).sin())
+            let env = (u / 0.005).min(1.0) * (-u / 0.32).exp();
+            let tau = std::f32::consts::TAU;
+            env * ((tau * f * u).sin() + 0.35 * (tau * 2.0 * f * u).sin() + 0.12 * (tau * 3.01 * f * u).sin())
         };
-        let v = 0.22 * (note(0.0, 987.8) + note(0.11, 1318.5));
+        let v = 0.2 * (note(0.0, 880.0) + note(0.12, 1318.5) + 0.6 * note(0.24, 1760.0));
         pcm.extend_from_slice(&((v.clamp(-1.0, 1.0) * 32000.0) as i16).to_le_bytes());
     }
     let mut w = Vec::new();
@@ -212,16 +170,18 @@ fn chime() -> Vec<u8> {
     w.extend_from_slice(&(36 + pcm.len() as u32).to_le_bytes());
     w.extend_from_slice(b"WAVEfmt ");
     w.extend_from_slice(&16u32.to_le_bytes());
-    w.extend_from_slice(&1u16.to_le_bytes());
-    w.extend_from_slice(&1u16.to_le_bytes());
+    for v in [1u16, 1u16] {
+        w.extend_from_slice(&v.to_le_bytes());
+    }
     w.extend_from_slice(&rate.to_le_bytes());
     w.extend_from_slice(&(rate * 2).to_le_bytes());
-    w.extend_from_slice(&2u16.to_le_bytes());
-    w.extend_from_slice(&16u16.to_le_bytes());
+    for v in [2u16, 16u16] {
+        w.extend_from_slice(&v.to_le_bytes());
+    }
     w.extend_from_slice(b"data");
     w.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
     w.extend_from_slice(&pcm);
-    w
+    w.chunks(2).map(|c| u16::from_le_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect()
 }
 
 struct Pad(Option<unsafe extern "system" fn(u32, *mut XINPUT_STATE) -> u32>);
@@ -230,7 +190,7 @@ impl Pad {
     fn new() -> Pad {
         unsafe {
             let m = LoadLibraryW(wide("xinput1_4.dll").as_ptr());
-            let f = if m.is_null() { std::ptr::null_mut() } else { GetProcAddress(m, b"XInputGetState\0".as_ptr()) };
+            let f = if m.is_null() { std::ptr::null_mut() } else { GetProcAddress(m, c"XInputGetState".as_ptr().cast()) };
             Pad((!f.is_null()).then(|| std::mem::transmute(f)))
         }
     }
@@ -247,40 +207,75 @@ impl Pad {
     }
 }
 
-const TOAST_IN: f32 = 0.25;
-const TOAST_HOLD: f32 = 5.5;
+const PAD_UP: u16 = 0x1;
+const PAD_DOWN: u16 = 0x2;
+const PAD_LEFT: u16 = 0x4;
+const PAD_RIGHT: u16 = 0x8;
+const PAD_LB: u16 = 0x100;
+const PAD_RB: u16 = 0x200;
+const TOAST_IN: f32 = 0.3;
 const TOAST_OUT: f32 = 0.45;
 
-fn ui(rx: Receiver<(u32, u32)>) {
-    let class = wide("VictoryAchievements");
+struct Icons {
+    own: PathBuf,
+    cache: HashMap<u32, Option<Image>>,
+}
+
+impl Icons {
+    fn get(&mut self, pack: &Pack, id: u32) -> Option<&Image> {
+        if !self.cache.contains_key(&id) {
+            let img = pack.icon_path(&self.own, id).and_then(|p| crate::icons::load(&p));
+            self.cache.insert(id, img);
+        }
+        self.cache.get(&id).and_then(Option::as_ref)
+    }
+}
+
+fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
+    let class = wide("LarpAchievements");
     let wc = WNDCLASSW { style: 0, wndproc, cls_extra: 0, wnd_extra: 0, instance: unsafe { GetModuleHandleW(std::ptr::null()) },
-        icon: std::ptr::null_mut(), cursor: std::ptr::null_mut(), background: std::ptr::null_mut(),
-        menu_name: std::ptr::null(), class_name: class.as_ptr() };
+        icon: std::ptr::null_mut(), cursor: std::ptr::null_mut(), background: std::ptr::null_mut(), menu_name: std::ptr::null(),
+        class_name: class.as_ptr() };
     unsafe { RegisterClassW(&wc) };
     let toast_win = new_window(&class);
     let list_win = new_window(&class);
     unsafe { OURS = [toast_win as usize, list_win as usize] };
 
-    let path = state::file();
-    let first_run = !path.exists();
-    let mut progress = std::fs::read_to_string(&path).map(|t| Progress::from_text(&t)).unwrap_or_else(|_| Progress::new());
-    let (n, score) = progress.unlocked();
-    log(&format!("loaded {n} unlocked, {score} G{}", if first_run { " (first run: importing silently)" } else { "" }));
-    let mut silent_until: Option<Instant> = None;
-    let sound = chime();
-    let sound_w: Vec<u16> = sound.chunks(2).map(|c| u16::from_le_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect();
+    // settings
+    let cfg_path = dir.join("config.ini");
+    if !cfg_path.exists() {
+        let _ = std::fs::write(&cfg_path, config::DEFAULT_TEXT);
+    }
+    let cfg = read_text(&cfg_path).map(|t| config::parse(&t)).unwrap_or_default();
+    let lang = language(&cfg);
+    let pack_dirs: Vec<PathBuf> =
+        own_dir().map(|d| vec![d.join("achievements"), dir.join("pack")]).unwrap_or_else(|| vec![dir.join("pack")]);
+    let pack_dir = pack::find(&pack_dirs);
+    let pack = pack::load(pack_dir.as_deref(), lang);
+    log(&format!(
+        "language {}, pack {}",
+        lang.tag(),
+        pack_dir.as_ref().map_or("none".to_string(), |d| format!("{} ({} achievements)", d.display(), pack.ids.len()))
+    ));
+    let mut icons = Icons { own: dir.join("icons"), cache: HashMap::new() };
 
-    let icons = crate::icons::load_all(&state::dir().join("icons"));
-    log(&format!("{} icons", icons.iter().filter(|i| i.is_some()).count()));
+    // progress
+    let path = dir.join("progress.txt");
+    let first_run = !path.exists();
+    let mut progress = read_text(&path).map(|t| Progress::from_text(&t)).unwrap_or_default();
+    log(&format!("{} unlocked so far{}", progress.unlocked_among(&[]), if first_run { " (first run: importing quietly)" } else { "" }));
+    let mut quiet_until: Option<Instant> = None;
+    let sound = chime();
+
     let pad = Pad::new();
     let mut game: HANDLE = std::ptr::null_mut();
     let mut last_find = Instant::now() - Duration::from_secs(10);
-    let mut queue: std::collections::VecDeque<usize> = Default::default();
-    let mut toast: Option<(Canvas, Instant, f32)> = None;
+    let mut queue: VecDeque<u32> = VecDeque::new();
+    let mut toast: Option<(Vec<u32>, usize, usize, Instant, f32)> = None;
+    let mut st = ListState { filter: Filter::All, page: 0, reveal_hidden: cfg.reveal_hidden, key: crate::config::key_name(cfg.key) };
     let mut list_open = false;
-    let mut list_page = 0usize;
-    let mut list_dirty = false;
-    let mut prev_keys = [false; 3];
+    let mut dirty = false;
+    let mut prev_keys = [false; 4];
     let mut prev_pad = 0u16;
 
     loop {
@@ -296,69 +291,78 @@ fn ui(rx: Receiver<(u32, u32)>) {
             last_find = Instant::now();
         }
 
-        // updates from the game
         let mut changed = false;
+        // what the game reported
         while let Ok((id, pct)) = rx.try_recv() {
-            if !(1..=crate::state::COUNT as u32).contains(&id) {
-                continue;
+            if first_run && quiet_until.is_none() {
+                quiet_until = Some(Instant::now() + Duration::from_secs(90));
             }
-            if first_run && silent_until.is_none() {
-                silent_until = Some(Instant::now() + Duration::from_secs(90));
-            }
-            let before = progress.items.get(id as usize - 1).copied();
+            let before = progress.get(id);
             let newly = progress.apply(id, pct, now());
-            changed |= progress.items.get(id as usize - 1).copied() != before;
-            let silent = silent_until.is_some_and(|t| Instant::now() < t);
+            changed |= progress.get(id) != before;
+            let quiet = quiet_until.is_some_and(|t| Instant::now() < t);
             if newly {
-                log(&format!("unlocked {id} {}{}", crate::data::LIST[id as usize - 1].0, if silent { " (import)" } else { "" }));
-                if !silent {
-                    queue.push_back(id as usize - 1);
+                log(&format!("unlocked {id}{}", if quiet { " (import)" } else { "" }));
+                if !quiet {
+                    queue.push_back(id);
                 }
             }
         }
         if changed {
-            let _ = std::fs::create_dir_all(state::dir());
-            let tmp = path.with_extension("tmp");
-            if std::fs::write(&tmp, progress.to_text()).is_ok() {
-                let _ = std::fs::rename(&tmp, &path);
+            if let Err(e) = progress::save(&path, &progress) {
+                log(&format!("could not save progress: {e}"));
             }
-            list_dirty = true;
+            dirty = true;
         }
 
         let rect = client(game);
         let focused = !game.is_null() && unsafe { GetForegroundWindow() } == game;
 
-        // input: F7 / LB+RB+d-pad down toggle (L3+R3 is the game's focus mode, LB+RB+View larp's menu); PgUp/PgDn / d-pad left/right page
+        // input: the config key (F11; larp has F6-F10) or LB+RB+down toggles (L3+R3 is the game's, LB+RB+View larp's menu);
+        // PgUp/PgDn or d-pad left/right turn pages; Tab or LB+RB+up changes the filter
         let key = |vk: i32| unsafe { GetAsyncKeyState(vk) } as u16 & 0x8000 != 0;
-        let keys = [focused && key(0x76), focused && key(0x21), focused && key(0x22)];
+        let keys = [focused && key(cfg.key as i32), focused && key(0x21), focused && key(0x22), focused && key(0x09)];
         let pressed = |i: usize| keys[i] && !prev_keys[i];
         let b = if focused { pad.buttons() } else { 0 };
-        let pad_down = |mask: u16| b & mask == mask && prev_pad & mask != mask;
-        if pressed(0) || pad_down(0x2 | 0x100 | 0x200) {
+        let down = |mask: u16| b & mask == mask && prev_pad & mask != mask;
+        if pressed(0) || down(PAD_DOWN | PAD_LB | PAD_RB) {
             list_open = !list_open;
-            list_dirty = true;
+            dirty = true;
         }
-        if list_open && (pressed(1) || pad_down(0x4)) && list_page > 0 {
-            list_page -= 1;
-            list_dirty = true;
-        }
-        if list_open && (pressed(2) || pad_down(0x8)) && list_page + 1 < draw::pages() {
-            list_page += 1;
-            list_dirty = true;
+        if list_open {
+            let count = ui::visible(&progress, &pack, st.filter).len();
+            if (pressed(1) || down(PAD_LEFT)) && st.page > 0 {
+                st.page -= 1;
+                dirty = true;
+            }
+            if (pressed(2) || down(PAD_RIGHT)) && st.page + 1 < ui::pages(count) {
+                st.page += 1;
+                dirty = true;
+            }
+            if pressed(3) || down(PAD_UP | PAD_LB | PAD_RB) {
+                st.filter = st.filter.next();
+                st.page = 0;
+                dirty = true;
+            }
         }
         prev_keys = keys;
         prev_pad = b;
 
         // list
         match (list_open && focused, rect) {
-            (true, Some(r)) if list_dirty => {
-                let ch = (r.bottom - r.top) as f32;
-                let s = (ch / 1080.0).clamp(0.6, 2.0).min(ch * 0.94 / 808.0);
-                let c = draw::list(&progress, &icons, list_page, s);
-                let x = r.left + (r.right - r.left - c.w) / 2;
-                let y = r.top + (r.bottom - r.top - c.h) / 2;
-                layer(list_win, &c, x, y, 255);
-                list_dirty = false;
+            (true, Some(r)) if dirty => {
+                let chh = (r.bottom - r.top) as f32;
+                let s = ((chh / 1080.0) * cfg.scale).clamp(0.6, 2.0).min(chh * 0.96 / 840.0);
+                // icons first: the drawing borrows them
+                for id in pack.all_ids(progress.items.keys().copied()) {
+                    icons.get(&pack, id);
+                }
+                let cache = &icons.cache;
+                let c: Canvas = ui::list(lang, &pack, &progress, &|id| cache.get(&id).and_then(Option::as_ref), &st, s);
+                let x = r.left + (r.right - r.left - c.w as i32) / 2;
+                let y = r.top + (r.bottom - r.top - c.h as i32) / 2;
+                present(list_win, &c.bgra(), c.w, c.h, x, y, 255);
+                dirty = false;
             }
             (true, Some(_)) => {}
             _ => {
@@ -366,7 +370,7 @@ fn ui(rx: Receiver<(u32, u32)>) {
                     list_open = false;
                 }
                 unsafe { ShowWindow(list_win, 0) };
-                list_dirty = true;
+                dirty = true;
             }
         }
 
@@ -374,20 +378,37 @@ fn ui(rx: Receiver<(u32, u32)>) {
         if toast.is_none() {
             if let (Some(id), Some(r)) = (queue.front().copied(), rect) {
                 queue.pop_front();
-                let s = ((r.bottom - r.top) as f32 / 1080.0).clamp(0.6, 2.0);
-                toast = Some((draw::toast(id, icons[id].as_ref(), s), Instant::now(), s));
-                unsafe { PlaySoundW(sound_w.as_ptr(), std::ptr::null_mut(), 0x4 | 0x1 | 0x2) };
+                let s = (((r.bottom - r.top) as f32 / 1080.0) * cfg.scale).clamp(0.6, 2.0);
+                let w = i18n::words(lang);
+                let (name, _, _) = ui::label(w, &pack, &progress, id, true);
+                let all = pack.all_ids(progress.items.keys().copied());
+                let got = progress.unlocked_among(&all);
+                let icon = icons.get(&pack, id);
+                let c = ui::toast(w, &name, icon, got, all.len(), s);
+                toast = Some((c.bgra(), c.w, c.h, Instant::now(), s));
+                if cfg.sound {
+                    unsafe { PlaySoundW(sound.as_ptr(), std::ptr::null_mut(), 0x4 | 0x1 | 0x2) };
+                }
             }
         }
-        if let Some((c, t0, s)) = &toast {
+        if let Some((px, w, h, t0, s)) = &toast {
             let t = t0.elapsed().as_secs_f32();
-            let a = if t < TOAST_IN { t / TOAST_IN } else if t < TOAST_IN + TOAST_HOLD { 1.0 } else { 1.0 - (t - TOAST_IN - TOAST_HOLD) / TOAST_OUT };
+            let hold = cfg.toast_seconds;
+            let a = if t < TOAST_IN {
+                t / TOAST_IN
+            } else if t < TOAST_IN + hold {
+                1.0
+            } else {
+                1.0 - (t - TOAST_IN - hold) / TOAST_OUT
+            };
             match rect {
                 Some(r) if a > 0.0 => {
-                    let rise = ((1.0 - a.min(1.0)) * 18.0 * s) as i32;
-                    let x = r.left + (r.right - r.left - c.w) / 2;
-                    let y = r.bottom - c.h - ((r.bottom - r.top) as f32 * 0.07) as i32 + rise;
-                    layer(toast_win, c, x, y, (a.clamp(0.0, 1.0) * 255.0) as u8);
+                    // ease out while rising in
+                    let e = 1.0 - (1.0 - a.min(1.0)).powi(3);
+                    let rise = ((1.0 - e) * 26.0 * s) as i32;
+                    let x = r.left + (r.right - r.left - *w as i32) / 2;
+                    let y = r.bottom - *h as i32 - ((r.bottom - r.top) as f32 * 0.06) as i32 + rise;
+                    present(toast_win, px, *w, *h, x, y, (a.clamp(0.0, 1.0) * 255.0) as u8);
                 }
                 _ => {
                     unsafe { ShowWindow(toast_win, 0) };
@@ -400,27 +421,32 @@ fn ui(rx: Receiver<(u32, u32)>) {
     }
 }
 
-/// Feeds an update as if the game had sent it (for testing outside the game).
+/// Feeds a report as if the game had sent it (for trying the mod outside the game).
 pub fn inject(id: u32, pct: u32) {
     if let Some(tx) = TX.get() {
         let _ = tx.lock().map(|t| t.send((id, pct)));
     }
 }
 
-pub fn start() {
-    let dir = state::dir();
-    let _ = std::fs::create_dir_all(&dir);
+/// Starts the mod: the hook in one thread, the windows in another.
+pub fn start(hook: bool) {
+    let dir = data_dir();
+    let _ = std::fs::create_dir_all(dir.join("icons"));
     *LOG.lock().unwrap() = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("achievements.log")).ok();
+    log(&format!("Achievements {} by SumoNoir", env!("CARGO_PKG_VERSION")));
+    migrate(&dir);
     let (tx, rx) = channel();
-    let _ = TX.set(Mutex::new(tx));
-    std::thread::spawn(|| unsafe { install_hooks() });
-    std::thread::spawn(move || ui(rx));
+    let _ = TX.set(Mutex::new(tx.clone()));
+    if hook {
+        std::thread::spawn(move || crate::hook::install(tx, &log));
+    }
+    std::thread::spawn(move || ui(rx, dir));
 }
 
 #[no_mangle]
 extern "system" fn DllMain(_h: *mut c_void, reason: u32, _r: *mut c_void) -> i32 {
     if reason == 1 {
-        start();
+        start(true);
     }
     1
 }

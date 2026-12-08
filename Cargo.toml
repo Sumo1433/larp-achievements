@@ -1,14 +1,27 @@
 [package]
 name = "achievements"
-version = "1.0.0"
+version = "2.0.0"
 edition = "2021"
-authors = ["SumoNoir"]
+authors = ["SumoNoir (Sumo1433)"]
 license = "MIT"
-description = "Xbox-style achievements for larp"
+description = "Achievements for larp: unlock toasts and a progress list, drawn over the game"
 repository = "https://github.com/Sumo1433/larp-achievements"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+# The Windows DLL has no dependencies. Off Windows the crate only builds for tests and for
+# rendering previews, which need a font rasterizer and a PNG codec.
+[target.'cfg(not(windows))'.dependencies]
+fontdue = "0.9"
+png = "0.17"
+
+# The preview example writes PNG files on any system.
+[dev-dependencies]
+png = "0.17"
+
 [profile.release]
 panic = "abort"
+lto = true
+opt-level = 3
+strip = true

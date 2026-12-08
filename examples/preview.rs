@@ -1,0 +1,89 @@
+//! Draws the toast and the list to PNG files, to look at the design without the game.
+//!
+//! `cargo run --release --example preview -- <out folder> [pack folder] [language]`
+//! On Windows the text is drawn as in the game; elsewhere a system font (Noto Sans or DejaVu
+//! Sans) stands in for Segoe UI.
+
+fn main() {
+    use achievements::gfx::{Canvas, Image};
+    use achievements::i18n::{self, Lang};
+    use achievements::progress::Progress;
+    use achievements::ui::{self, Filter, ListState};
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let out = PathBuf::from(args.first().expect("output folder"));
+    let pack_dir = args.get(1).filter(|a| !a.is_empty()).map(PathBuf::from);
+    let lang = args.get(2).and_then(|t| Lang::from_tag(t)).unwrap_or(Lang::Ru);
+    std::fs::create_dir_all(&out).unwrap();
+    let pack = achievements::pack::load(pack_dir.as_deref(), lang);
+
+    // a played game: story start, some side content, a few half-way
+    let mut p = Progress::from_text(
+        "1 100 1796100000\n2 100 1796180000\n7 100 1796190000\n14 36 0\n15 100 1796200000\n19 100 1796210000\n\
+         27 60 0\n29 33 0\n30 41 0\n31 100 1796220000\n34 74 0\n43 100 1796230000\n52 18 0\n53 100 1796240000\n",
+    );
+    p.apply(20, 100, 1796250000);
+
+    let mut icons: HashMap<u32, Option<Image>> = HashMap::new();
+    let own = out.join("no-own-icons");
+    for id in pack.all_ids(p.items.keys().copied()) {
+        icons.insert(id, pack.icon_path(&own, id).and_then(|f| achievements::icons::load(&f)));
+    }
+    let icon = |id: u32| icons.get(&id).and_then(Option::as_ref);
+
+    // a dim, blurred-looking "game" behind, so the alpha reads as it does in the game
+    let backdrop = |c: &Canvas| -> Vec<u8> {
+        let mut bg = Vec::with_capacity(c.w * c.h * 4);
+        for y in 0..c.h {
+            for x in 0..c.w {
+                let t = (x as f32 / c.w as f32 + y as f32 / c.h as f32) / 2.0;
+                let r = 40.0 + 60.0 * t;
+                let g = 70.0 + 40.0 * (1.0 - t);
+                let b = 90.0 + 50.0 * t;
+                bg.extend_from_slice(&[r as u8, g as u8, b as u8, 255]);
+            }
+        }
+        let fg = c.rgba();
+        for i in 0..c.w * c.h {
+            let a = fg[i * 4 + 3] as f32 / 255.0;
+            for k in 0..3 {
+                bg[i * 4 + k] = (fg[i * 4 + k] as f32 * a + bg[i * 4 + k] as f32 * (1.0 - a)) as u8;
+            }
+        }
+        bg
+    };
+    let save = |c: &Canvas, name: &str| {
+        let path: &Path = &out.join(name);
+        let f = std::fs::File::create(path).unwrap();
+        let mut e = png::Encoder::new(std::io::BufWriter::new(f), c.w as u32, c.h as u32);
+        e.set_color(png::ColorType::Rgba);
+        e.set_depth(png::BitDepth::Eight);
+        e.write_header().unwrap().write_image_data(&backdrop(c)).unwrap();
+        println!("{}", path.display());
+    };
+
+    let w = i18n::words(lang);
+    let all = pack.all_ids(p.items.keys().copied());
+    let got = p.unlocked_among(&all);
+    let (name, _, _) = ui::label(w, &pack, &p, 20, true);
+    save(&ui::toast(w, &name, icon(20), got, all.len(), 1.0), "toast.png");
+    let (name, _, _) = ui::label(w, &pack, &p, 999, true);
+    save(&ui::toast(w, &name, None, got, all.len(), 1.0), "toast-no-icon.png");
+    for (file, filter, page) in [("list.png", Filter::All, 0), ("list-page3.png", Filter::All, 2), ("list-unlocked.png", Filter::Unlocked, 0)] {
+        let st = ListState { filter, page, reveal_hidden: false, key: "F11".into() };
+        save(&ui::list(lang, &pack, &p, &icon, &st, 1.0), file);
+    }
+    let st = ListState { filter: Filter::All, page: 0, reveal_hidden: false, key: "F11".into() };
+    save(&ui::list(lang, &achievements::pack::load(None, lang), &p, &|_| None, &st, 1.0), "list-no-pack.png");
+
+    // the emblem alone, on transparency
+    let mut logo = Canvas::new(256, 256);
+    ui::emblem(&mut logo, 128.0, 128.0, 120.0, true);
+    let f = std::fs::File::create(out.join("logo.png")).unwrap();
+    let mut e = png::Encoder::new(std::io::BufWriter::new(f), 256, 256);
+    e.set_color(png::ColorType::Rgba);
+    e.set_depth(png::BitDepth::Eight);
+    e.write_header().unwrap().write_image_data(&logo.rgba()).unwrap();
+}

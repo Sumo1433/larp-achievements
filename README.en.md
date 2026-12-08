@@ -1,144 +1,123 @@
+<p align="center"><img src="docs/logo.png" width="96" alt=""></p>
+
 # Achievements for larp
 
 [Русский](README.md)
 
-A mod for [larp](https://github.com/larpcity/larp) that shows the game's achievements the way they look on Xbox. When the game awards an achievement, a toast with its icon, name and gamerscore shows at the bottom of the screen for a few seconds, with a chime. F7 opens a list of all 54 achievements with progress.
+A mod for [larp](https://github.com/larpcity/larp) that shows the game's achievements. When the game awards one, a toast with a chime appears at the bottom of the screen, like on Xbox. F11 opens a list: what you have and when you got it, and how far along the rest are.
 
-The achievement names in the mod are in Russian.
+![Toast](docs/toast.en.png)
 
-![Toast](docs/toast.png)
-
-![List](docs/list.png)
-
-## How it works
-
-On Xbox the game reports achievement progress to Xbox Live by itself: the achievement number and how many percent are done. larp has no network, so these requests go nowhere. The mod reads them before they are sent and shows the result. The game itself is not changed: the mod swaps only two libHttpClient import slots these requests pass through and hands every call on unchanged.
-
-When a save is loaded, the game sends all of its progress again. So the mod also picks up what you earned before installing it, about half a minute after the save loads.
-
-## Requirements
-
-- larp with a `mods` folder (tested on v1.2.3).
-- The game build whose `game_scarlett_master.exe` SHA-256 starts with `e95020b2fa4a721d`. To check in PowerShell:
-
-  ```powershell
-  (Get-FileHash "path\to\game\game_scarlett_master.exe").Hash.Substring(0,16)
-  ```
-
-  On any other build the mod touches nothing: it switches itself off and writes the reason to its log.
-- The game window in windowed or borderless mode (larp has no other).
+![List](docs/list.en.png)
 
 ## Install
 
-1. Download `Achievements.zip` from [Releases](https://github.com/Sumo1433/larp-achievements/releases) and unpack it.
-2. Put `Achievements.dll` into the `mods` folder next to larp (`Larp\mods` in the larp release; create it if it is missing).
-3. Start the game as usual and load a save.
+1. Download `Achievements.zip` from [Releases](https://github.com/Sumo1433/larp-achievements/releases).
+2. Open the folder with larp in it (the one with `larp.exe`). If it has no `mods` folder, create one.
+3. Put `Achievements.dll` in `mods`.
+4. Start the game and load a save.
 
-To remove the mod, take `Achievements.dll` out of `mods`. Progress stays in the data folder (see below).
+That's all. The mod has its own plain names and descriptions for every achievement, such as "Chapter 2 Done: finish chapter 2 of the story".
+
+Progress you made before installing is picked up when the game sends it after a save loads, without toasts. Updating from 1.0 moves its progress over.
+
+To remove the mod, take `Achievements.dll` out of `mods`.
+
+### Pack with names and icons (optional)
+
+To see the achievements' real names and icons, put a pack in `mods\achievements`:
+
+```
+mods\
+  Achievements.dll
+  achievements\
+    list.tsv
+    names.en.tsv
+    icons\
+```
+
+The pack is not part of the mod or this repository. Its format is described below, under "Your own pack or translation".
 
 ## Controls
 
-| Action | Keyboard | Gamepad |
+| | Keyboard | Gamepad |
 |---|---|---|
-| Open or close the list | F7 | hold LB + RB and press D-pad down |
-| Turn pages | PgUp / PgDn | D-pad left / right |
+| Open or close the list | F11 | LB + RB + D-pad down |
+| Turn pages | PgUp, PgDn | D-pad left, right |
+| All, unlocked, locked | Tab | LB + RB + D-pad up |
 
-The list shows while the game window is active. The keys also reach the game.
+larp uses F6 to F10, so the default is F11. You can change the key in `config.ini`.
 
-## Icons
+## Settings
 
-Icons are built into the mod. Any of them can be replaced: put a picture into `%LOCALAPPDATA%\victory\Achievements\icons` named by the achievement number from the table below, for example `50.png`. PNG, JPG and WebP work; square ones look best. Restart the game afterwards.
+`%LOCALAPPDATA%\larp\achievements\config.ini` appears after the first start.
 
-## Data
+| Line | Meaning | Default |
+|---|---|---|
+| `language` | the mod's language: `auto`, `ru`, `uk`, `en`, `de`, `fr`, `es`, `it`, `pl`, `pt-BR`, `tr`, `zh-CN`, `zh-TW` | `auto` |
+| `hidden` | `hide`: hidden achievements have no name until unlocked; `show`: show everything | `hide` |
+| `sound` | the toast's chime: `on` or `off` | `on` |
+| `scale` | size of the toast and the list, `0.6` to `2.0` | `1.0` |
+| `toast_seconds` | how long the toast stays, `2` to `15` | `5.5` |
+| `key` | the list key, `F1` to `F12` | `F11` |
 
-Folder `%LOCALAPPDATA%\victory\Achievements`:
+`auto` follows Windows' language, like the game itself. If the mod has no such language, it uses English. To pick one yourself, set for example `language = ru`.
 
-- `progress.txt`: progress, one line per achievement: number, percent, unlock time (Unix). Delete it and the next save load sends the progress again; the mod records it without toasts.
-- `achievements.log`: the mod's log. Look here if something does not work.
-- `icons`: your own icons in place of the built-in ones (optional).
+## If it doesn't work
 
-## Building
+Open `%LOCALAPPDATA%\larp\achievements\achievements.log`.
 
-Needs Rust (stable). No dependencies.
+- No file: larp did not load the mod. Check that `Achievements.dll` is directly in `mods`, not in a subfolder, and that larp is not run with `LARP_NO_MODS=1`.
+- `already taken by another mod`: another achievements mod is installed. Keep one of them.
+- `no module imports libHttpClient`: not a game this mod knows.
+
+## Your own pack or translation
+
+A pack is a plain folder of text files you can edit in Notepad.
+
+```
+achievements\
+  list.tsv         id <TAB> 1 if the achievement is hidden, else 0
+  names.en.tsv     id <TAB> name <TAB> description
+  names.de.tsv     the same in another language, for any language
+  icons\5.png      icon of achievement 5: PNG, JPG or WebP
+  pack.ini         name = label in the list's header
+```
+
+Names missing in the mod's language come from English, then Russian. The mod looks for the pack in `mods\achievements\`, then in `%LOCALAPPDATA%\larp\achievements\pack\`. Your own icons go in `%LOCALAPPDATA%\larp\achievements\icons\` and win over the pack's.
+
+## Where the data is
+
+`%LOCALAPPDATA%\larp\achievements`:
+
+- `progress.txt`: progress, a line per achievement (id, percent, unlock time);
+- `config.ini`: settings;
+- `achievements.log`: the log;
+- `icons\`: your own icons, if any.
+
+## How it works
+
+Under larp the game still sends achievement progress to Xbox Live: the achievement's id and a percent. The mod reads these requests in two libHttpClient functions, found by name in the game's import table, and passes them on unchanged. It writes nothing into the game and sends nothing over the network.
+
+## Build
+
+You need Rust. Build on Windows:
 
 ```
 cargo build --release
 ```
 
-Output: `target\release\achievements.dll`.
+The result is `target\release\achievements.dll`. Tests: `cargo test`.
 
-- `cargo test`: tests for request parsing, progress and icon names.
-- `cargo run --release --example render -- <folder>`: draws the toast and the list to BMP files, to check the look without the game.
+## History
 
-## Limits
+- **7 December 2026, version 1.0.** The first achievements mod for larp. Found that the game sends its progress through libHttpClient and repeats it after a save loads. Proposed to the larp developers in [larpcity/larp#2881](https://github.com/larpcity/larp/issues/2881).
+- **December 2026, version 2.0.** Works on any build of the game, content moved to a pack, 12 languages, hidden achievements, a new list. Details in [CHANGELOG.md](CHANGELOG.md).
 
-- Tied to one game build: the import slot addresses are in the code.
-- The toast and the list are drawn in a separate window over the game. Capturing the game window (for example in OBS) will not show them; capturing the screen will.
-- Achievement numbers were matched to names by the order of the [fan wiki list](https://gta.fandom.com/ru/wiki/Достижения_и_трофеи_в_GTA_VI) and checked against the progress the game sends: story chapters come in order and the gamerscore adds up to 1000.
-
-## Achievement list
-
-Names are in Russian, as in the mod.
-
-| # | Name | G | Condition |
-|---|---|---|---|
-| 1 | Как в раю | 5 | Выполнить задание «Крупный улов». |
-| 2 | Потерянный рай | 20 | Завершить 1-ю главу. |
-| 3 | С****и, жопы, наркоденьги | 20 | Завершить 2-ю главу. |
-| 4 | Вайс-Сити, детка! | 20 | Завершить 3-ю главу. |
-| 5 | Я на вершине мира, мам | 20 | Завершить 4-ю главу. |
-| 6 | Важно вовремя соскочить | 50 | Выполнить последнее задание. |
-| 7 | Ты веришь мне? | 10 | Выполнить задание «Утренний моцион». |
-| 8 | Сорвать банк | 25 | Выполнить задание «Ограбление картеля». |
-| 9 | Дела семейные | 15 | Выполнить задание «Недетские забавы». |
-| 10 | Смени пластинку | 15 | Выполнить задание «Гвоздь программы». |
-| 11 | Предполётная подготовка | 25 | Выполнить задание «Разборка в МАВС». |
-| 12 | Снежная буря | 25 | Выполнить задание «Операция "Звериная ярость"». |
-| 13 | Долгая дорога | 100 | Пройти игру на 100%. |
-| 14 | Лихачи и трюкачи | 40 | Выполнить 250 трюков. |
-| 15 | Широкий круг интересов | 20 | Попробовать каждый из видов занятий один раз. |
-| 16 | Стрелок | 40 | Золотая медаль во всех испытаниях на стрельбище. |
-| 17 | Top Fun | 15 | Победить во всех гонках Top Fun. |
-| 18 | Зарабатывать надо деньги, а не признание | 20 | Победить в 20 разных гонках. |
-| 19 | Снасть в масть | 10 | Победить Кэла в рыболовном состязании. |
-| 20 | Умелые руки | 10 | Завершить игру на игровом автомате. |
-| 21 | Путь к реабилитации | 15 | Выполнить последнее задание, связанное с Энди. |
-| 22 | Нам понадобится лодка побольше | 15 | Выполнить последнее задание, связанное с Кентоном. |
-| 23 | Одинокий ездок | 15 | Выполнить последнее задание, связанное с Билли. |
-| 24 | Чудаки и прочие незнакомцы | 30 | Выполнить 8 цепочек заданий рядовых жителей Леониды. |
-| 25 | Спрос и предложение | 20 | Выполнить последнее задание, связанное с Рэнди. |
-| 26 | Кручу-верчу! | 15 | Выполнить последнее задание, связанное с Тайроном. |
-| 27 | Больше позитива | 10 | Помедитировать во всех местах для этого в Леониде. |
-| 28 | Честная игра | 15 | Поохотиться на уникальное животное по просьбе Брета. |
-| 29 | Колоду не трожь | 30 | Собрать 3 набора коллекционных карточек. |
-| 30 | Зондирование | 30 | Задействовать приложение WAiNK в 100 местах. |
-| 31 | И напоследок | 5 | Пройти 50 испытаний. |
-| 32 | Знойная парочка | 20 | С партнёром сбросить 4 звезды розыска и уйти от погони. |
-| 33 | Терапевтический шопинг | 20 | С партнёром ограбить 3 магазина подряд, не теряя розыск. |
-| 34 | Намётанный глаз | 20 | Найти 100 транспортных средств. |
-| 35 | Скорострел | 10 | Уложить 5 врагов за одно применение боевой концентрации. |
-| 36 | Поймай меня, если сможешь | 10 | Совершить незапланированный вылет из МАВС. |
-| 37 | С танками на ты | 10 | В этих «носорогах» жарковато. |
-| 38 | Невидимка | 10 | Ограбить ювелирный магазин, избежав обнаружения. |
-| 39 | Обналичивание по максимуму | 40 | Ограбить 5 банковских хранилищ и сбежать. |
-| 40 | Классический блиц | 10 | Ограбить бронефургон и сбежать. |
-| 41 | Штат приятных эмоций | 20 | Побывать во всех уголках Леониды. |
-| 42 | Борьба с вредителями | 20 | Ограбить притон каждой из банд. |
-| 43 | В начале… | 5 | Выпить коктейль с видом на Оушен-Бич. |
-| 44 | Капитальный ремонт | 5 | Выехать из автосалона, разбив витрину. |
-| 45 | Идём в боулинг | 5 | Зачистить боулинг-клуб, принадлежащий «кольтам». |
-| 46 | Личный рекорд | 5 | Набор на двоих. |
-| 47 | Судите по делам | 5 | Принятые решения (хорошие и плохие). |
-| 48 | Просто не повезло | 5 | Попытка номер два. |
-| 49 | Истина где-то рядом | 5 | Что это вообще было? |
-| 50 | Кегли | 5 | Ударить прохожих, проезжая мимо. |
-| 51 | Цент доллар бережёт | 20 | Заработать 250 000$, отмывая меченые купюры через знакомых. |
-| 52 | Транжира | 15 | Потратить 100 000$ в магазинах. |
-| 53 | Коробочки | 15 | Приобрести все гаражи, выставленные на продажу. |
-| 54 | Я скоро буду, ждите | 15 | Зарегистрировать 10 ТС через приложение Scooter Bros. |
+Author: **SumoNoir** ([Sumo1433](https://github.com/Sumo1433)).
 
 ## License
 
-Code: MIT, by SumoNoir.
-Achievement names and conditions: [fan wiki](https://gta.fandom.com/ru/wiki/Достижения_и_трофеи_в_GTA_VI), CC BY-SA 3.0.
-The icons in `icons` come from the same place and belong to the game's rights holders; MIT does not cover them.
+The mod's code, logo, design and sound: MIT, © 2026 SumoNoir.
+
+The built-in achievement names and descriptions were written for the mod. Names of missions, characters, places and apps mentioned in them belong to the game's owners. Packs are distributed separately, on their own terms.

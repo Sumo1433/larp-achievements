@@ -1,7 +1,19 @@
-pub mod data;
-pub mod draw;
-pub mod embedded;
+//! Achievements for larp: shows the game's achievements, which the game itself reports, as
+//! unlock toasts and a progress list over the game window.
+pub mod builtin;
+pub mod config;
+pub mod gfx;
+pub mod i18n;
 pub mod icons;
-pub mod state;
-pub mod win;
+pub mod pack;
+pub mod pe;
+pub mod progress;
+pub mod text;
+pub mod ui;
+
+#[cfg(windows)]
+pub mod hook;
+#[cfg(windows)]
 pub mod runtime;
+#[cfg(windows)]
+pub mod win;
