@@ -172,6 +172,8 @@ pub struct ListState {
     pub reveal_hidden: bool,
     /// Name of the key that closes the list, for the hint.
     pub key: String,
+    /// The gamepad was used last: the footer shows its buttons.
+    pub pad: bool,
 }
 
 /// The name and description shown for `id`, keeping hidden ones secret while locked.
@@ -314,7 +316,12 @@ pub fn list<'a>(lang: Lang, pack: &Pack, p: &Progress, icons: &dyn Fn(u32) -> Op
     // footer: keys and page
     let fy = y0 + bh - pad - 30.0 * s;
     let mut kx = hx;
-    for (key, what) in [(st.key.as_str(), w.hint_close), ("PgUp / PgDn", w.hint_pages), ("Tab", w.hint_filter)] {
+    let hints = if st.pad {
+        [("LB + RB + \u{25BC}", w.hint_close), ("\u{25C0} / \u{25B6}", w.hint_pages), ("LB + RB + \u{25B2}", w.hint_filter)]
+    } else {
+        [(st.key.as_str(), w.hint_close), ("PgUp / PgDn", w.hint_pages), ("Tab", w.hint_filter)]
+    };
+    for (key, what) in hints {
         kx += keycap(&mut c, kx, fy + 3.0 * s, key, s) + 8.0 * s;
         let tw = crate::text::width(what, 14.0 * s, 400);
         c.text(what, kx, fy, tw + 4.0 * s, 30.0 * s, 14.0 * s, 400, GREY, Align::Left);
@@ -364,7 +371,7 @@ mod tests {
     #[test]
     fn draws_without_a_pack_or_icons() {
         let p = Progress::new();
-        let st = ListState { filter: Filter::All, page: 3, reveal_hidden: false, key: "F11".into() };
+        let st = ListState { filter: Filter::All, page: 3, reveal_hidden: false, key: "F11".into(), pad: false };
         let c = list(Lang::En, &Pack::default(), &p, &|_| None, &st, 0.6);
         assert!(c.w > 600 && c.h > 400);
         let t = toast(i18n::words(Lang::En), "Name", None, 0, 0, 1.0);

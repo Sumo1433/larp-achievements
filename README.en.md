@@ -14,29 +14,26 @@ A mod for [larp](https://github.com/larpcity/larp) that shows the game's achieve
 
 1. Download `Achievements.zip` from [Releases](https://github.com/Sumo1433/larp-achievements/releases).
 2. Open the folder with larp in it (the one with `larp.exe`). If it has no `mods` folder, create one.
-3. Put `Achievements.dll` in `mods`.
-4. Start the game and load a save.
+3. Copy everything from the archive's `mods` folder into it:
 
-That's all. The mod has its own plain names and descriptions for every achievement, such as "Chapter 2 Done: finish chapter 2 of the story".
+   ```
+   mods\
+     Achievements.dll
+     get-icons.bat
+     achievements\     names in Russian, English, German, French and Chinese
+   ```
+
+4. Start the game and load a save.
 
 Progress you made before installing is picked up when the game sends it after a save loads, without toasts. Updating from 1.0 moves its progress over.
 
-To remove the mod, take `Achievements.dll` out of `mods`.
+The mod also works without the `achievements` folder and then shows its own plain names, such as "Chapter 2 Done: finish chapter 2 of the story".
 
-### Pack with names and icons (optional)
+To remove the mod, take `Achievements.dll`, the `achievements` folder and `get-icons.bat` out of `mods`.
 
-To see the achievements' real names and icons, put a pack in `mods\achievements`:
+### Icons (optional)
 
-```
-mods\
-  Achievements.dll
-  achievements\
-    list.tsv
-    names.en.tsv
-    icons\
-```
-
-The pack is not part of the mod or this repository. Its format is described below, under "Your own pack or translation".
+The achievement icons are Rockstar Games artwork, so they are not part of the mod. To see them, run `get-icons.bat` from the `mods` folder. It downloads the icons from the separate [larp-achievements-icons](https://github.com/Sumo1433/larp-achievements-icons) repository into `mods\achievements\icons`. Without icons the mod shows its emblem in their place.
 
 ## Controls
 
@@ -120,4 +117,4 @@ Author: **SumoNoir** ([Sumo1433](https://github.com/Sumo1433)).
 
 The mod's code, logo, design and sound: MIT, © 2026 SumoNoir.
 
-The built-in achievement names and descriptions were written for the mod. Names of missions, characters, places and apps mentioned in them belong to the game's owners. Packs are distributed separately, on their own terms.
+The built-in achievement names and descriptions were written for the mod. Names of missions, characters, places and apps mentioned in them belong to the game's owners. The names in the `pack/achievements` folder come from public achievement lists, sources in its `CREDITS.txt`; the names themselves belong to the game's owners. Icons are distributed separately. The mod is unofficial and not affiliated with Rockstar Games or Take-Two.

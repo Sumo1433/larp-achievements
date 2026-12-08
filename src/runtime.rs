@@ -272,7 +272,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
     let mut last_find = Instant::now() - Duration::from_secs(10);
     let mut queue: VecDeque<u32> = VecDeque::new();
     let mut toast: Option<(Vec<u32>, usize, usize, Instant, f32)> = None;
-    let mut st = ListState { filter: Filter::All, page: 0, reveal_hidden: cfg.reveal_hidden, key: crate::config::key_name(cfg.key) };
+    let mut st = ListState { filter: Filter::All, page: 0, reveal_hidden: cfg.reveal_hidden, key: crate::config::key_name(cfg.key), pad: false };
     let mut list_open = false;
     let mut dirty = false;
     let mut prev_keys = [false; 4];
@@ -344,6 +344,12 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 st.page = 0;
                 dirty = true;
             }
+        }
+        // the footer follows the device used last
+        let pad_now = if b & !prev_pad != 0 { true } else if (0..4).any(pressed) { false } else { st.pad };
+        if pad_now != st.pad {
+            st.pad = pad_now;
+            dirty |= list_open;
         }
         prev_keys = keys;
         prev_pad = b;
