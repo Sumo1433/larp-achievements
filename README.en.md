@@ -4,7 +4,7 @@
 
 [Русский](README.md)
 
-A mod for [larp](https://github.com/larpcity/larp) that shows the game's achievements. When the game awards one, a toast with a chime appears at the bottom of the screen, like on Xbox. F11 opens a list: what you have and when you got it, and how far along the rest are.
+A mod for [larp](https://github.com/larpcity/larp) that shows the game's achievements. When the game awards one, a toast with a chime appears at the bottom of the screen. F11 opens a list: what you have and when you got it, and how far along the rest are.
 
 ![Toast](docs/toast.en.png)
 
