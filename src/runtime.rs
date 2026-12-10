@@ -33,27 +33,49 @@ fn local() -> PathBuf {
     PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into()))
 }
 
-/// `%LOCALAPPDATA%\larp\achievements`, beside larp's own folders (`ACH_DIR` for tests).
-pub fn data_dir() -> PathBuf {
-    if let Ok(d) = std::env::var("ACH_DIR") {
-        return PathBuf::from(d);
-    }
-    local().join("larp").join("achievements")
+/// A path variable read the way larp reads `LARP_DATA_DIR`: spaces, then quotes, then spaces trimmed;
+/// empty means unset; a relative path is kept as it is.
+fn env_path(v: Option<&str>) -> Option<PathBuf> {
+    let v = v?.trim().trim_matches('"').trim();
+    (!v.is_empty()).then(|| PathBuf::from(v))
 }
 
-/// v1 kept its data in `%LOCALAPPDATA%\victory\Achievements`: progress and own icons move over once.
-fn migrate(dir: &Path) {
-    let old = local().join("victory").join("Achievements");
-    let new_progress = dir.join("progress.txt");
-    if new_progress.exists() || !old.join("progress.txt").exists() {
-        return;
+/// Where the data lives and why: `ACH_DIR` (tests), else beside larp's own saves in `LARP_DATA_DIR`,
+/// else `%LOCALAPPDATA%\larp\achievements` (where larp itself falls back to when it is unset).
+fn pick_dir(ach: Option<&str>, larp_data: Option<&str>, local: &Path) -> (PathBuf, &'static str) {
+    if let Some(d) = ach {
+        return (PathBuf::from(d), "ACH_DIR");
     }
+    match env_path(larp_data) {
+        Some(d) => (d.join("achievements"), "LARP_DATA_DIR"),
+        None => (local.join("larp").join("achievements"), "LARP_DATA_DIR not set"),
+    }
+}
+
+pub fn data_dir() -> PathBuf {
+    let var = |k| std::env::var(k).ok();
+    pick_dir(var("ACH_DIR").as_deref(), var("LARP_DATA_DIR").as_deref(), &local()).0
+}
+
+/// Moves data over once into a folder that has no progress yet, from the first older folder that has:
+/// 2.0's `%LOCALAPPDATA%\larp\achievements`, then v1's `%LOCALAPPDATA%\victory\Achievements`.
+/// Copies `progress.txt`, `config.ini` and own icons; the old folder stays as it was.
+fn migrate(dir: &Path, local: &Path) -> Option<PathBuf> {
+    if dir.join("progress.txt").exists() {
+        return None;
+    }
+    let olds = [local.join("larp").join("achievements"), local.join("victory").join("Achievements")];
+    let old = olds.into_iter().find(|o| o != dir && o.join("progress.txt").exists())?;
     let _ = std::fs::create_dir_all(dir.join("icons"));
-    let _ = std::fs::copy(old.join("progress.txt"), &new_progress);
+    for f in ["config.ini", "progress.txt"] {
+        if old.join(f).exists() && !dir.join(f).exists() {
+            let _ = std::fs::copy(old.join(f), dir.join(f));
+        }
+    }
     for e in std::fs::read_dir(old.join("icons")).into_iter().flatten().flatten() {
         let _ = std::fs::copy(e.path(), dir.join("icons").join(e.file_name()));
     }
-    log("moved progress and own icons over from the v1 folder");
+    Some(old)
 }
 
 fn read_text(p: &Path) -> Option<String> {
@@ -436,11 +458,15 @@ pub fn inject(id: u32, pct: u32) {
 
 /// Starts the mod: the hook in one thread, the windows in another.
 pub fn start(hook: bool) {
-    let dir = data_dir();
+    let var = |k| std::env::var(k).ok();
+    let (dir, why) = pick_dir(var("ACH_DIR").as_deref(), var("LARP_DATA_DIR").as_deref(), &local());
     let _ = std::fs::create_dir_all(dir.join("icons"));
     *LOG.lock().unwrap() = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("achievements.log")).ok();
     log(&format!("Achievements {} by SumoNoir", env!("CARGO_PKG_VERSION")));
-    migrate(&dir);
+    log(&format!("data folder: {} ({why})", dir.display()));
+    if let Some(old) = migrate(&dir, &local()) {
+        log(&format!("moved progress, settings and own icons over from {}", old.display()));
+    }
     let (tx, rx) = channel();
     let _ = TX.set(Mutex::new(tx.clone()));
     if hook {
@@ -455,4 +481,57 @@ extern "system" fn DllMain(_h: *mut c_void, reason: u32, _r: *mut c_void) -> i32
         start(true);
     }
     1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_larp_data_dir_like_larp() {
+        assert_eq!(env_path(None), None);
+        for empty in ["", "   ", "\"\"", "\"  \"", " \" \" "] {
+            assert_eq!(env_path(Some(empty)), None, "{empty:?}");
+        }
+        assert_eq!(env_path(Some(r#" "D:\Larp\data" "#)), Some(PathBuf::from(r"D:\Larp\data")));
+        assert_eq!(env_path(Some(r"..\data")), Some(PathBuf::from(r"..\data")));
+    }
+
+    #[test]
+    fn picks_the_folder() {
+        let local = Path::new(r"C:\Users\u\AppData\Local");
+        assert_eq!(pick_dir(Some(r"C:\t"), Some(r"D:\Larp\data"), local), (PathBuf::from(r"C:\t"), "ACH_DIR"));
+        assert_eq!(pick_dir(None, Some(r"D:\Larp\data"), local), (PathBuf::from(r"D:\Larp\data\achievements"), "LARP_DATA_DIR"));
+        assert_eq!(pick_dir(None, Some(" \" \" "), local), (local.join(r"larp\achievements"), "LARP_DATA_DIR not set"));
+        assert_eq!(pick_dir(None, None, local), (local.join(r"larp\achievements"), "LARP_DATA_DIR not set"));
+    }
+
+    #[test]
+    fn moves_data_over_once() {
+        let root = std::env::temp_dir().join(format!("ach-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (app, v1, new) = (root.join(r"larp\achievements"), root.join(r"victory\Achievements"), root.join(r"Larp\data\achievements"));
+        let put = |d: &Path, f: &str, t: &str| {
+            std::fs::create_dir_all(d.join("icons")).unwrap();
+            std::fs::write(d.join(f), t).unwrap();
+        };
+        // v1 only: it moves into the new folder
+        put(&v1, "progress.txt", "v1");
+        assert_eq!(migrate(&new, &root), Some(v1.clone()));
+        assert_eq!(std::fs::read_to_string(new.join("progress.txt")).unwrap(), "v1");
+        // the new folder has progress now: nothing moves again
+        put(&app, "progress.txt", "2.0");
+        assert_eq!(migrate(&new, &root), None);
+        // 2.0's folder wins over v1, settings and icons come along, the old files stay
+        std::fs::remove_dir_all(&new).unwrap();
+        put(&app, "config.ini", "key = F11");
+        put(&app, r"icons\5.png", "png");
+        assert_eq!(migrate(&new, &root), Some(app.clone()));
+        assert_eq!(std::fs::read_to_string(new.join("progress.txt")).unwrap(), "2.0");
+        assert!(new.join("config.ini").exists() && new.join(r"icons\5.png").exists());
+        assert!(app.join("progress.txt").exists());
+        // the AppData folder itself never moves into itself
+        assert_eq!(migrate(&app, &root), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

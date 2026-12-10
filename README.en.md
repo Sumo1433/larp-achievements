@@ -13,7 +13,7 @@ A mod for [larp](https://github.com/larpcity/larp) that shows the game's achieve
 ## Install
 
 1. Download `Achievements.zip` from [Releases](https://github.com/Sumo1433/larp-achievements/releases).
-2. Open the folder with larp in it (the one with `larp.exe`). If it has no `mods` folder, create one.
+2. Open `Larp\mods` (larp's launchers create it). `mods` beside `larp.exe` works too; if there is no such folder, create it.
 3. Copy everything from the archive's `mods` folder into it:
 
    ```
@@ -47,7 +47,7 @@ larp uses F6 to F10, so the default is F11. You can change the key in `config.in
 
 ## Settings
 
-`%LOCALAPPDATA%\larp\achievements\config.ini` appears after the first start.
+`config.ini` appears in the [data folder](#where-the-data-is) after the first start.
 
 | Line | Meaning | Default |
 |---|---|---|
@@ -62,7 +62,7 @@ larp uses F6 to F10, so the default is F11. You can change the key in `config.in
 
 ## If it doesn't work
 
-Open `%LOCALAPPDATA%\larp\achievements\achievements.log`.
+Open `achievements.log` in the [data folder](#where-the-data-is): `Larp\data\achievements` when the game was started with a larp launcher, `%LOCALAPPDATA%\larp\achievements` when `larp.exe` was run directly. The first lines of the log name the folder.
 
 - No file: larp did not load the mod. Check that `Achievements.dll` is directly in `mods`, not in a subfolder, and that larp is not run with `LARP_NO_MODS=1`.
 - `already taken by another mod`: another achievements mod is installed. Keep one of them.
@@ -81,11 +81,18 @@ achievements\
   pack.ini         name = label in the list's header
 ```
 
-Names missing in the mod's language come from English, then Russian. The mod looks for the pack in `mods\achievements\`, then in `%LOCALAPPDATA%\larp\achievements\pack\`. Your own icons go in `%LOCALAPPDATA%\larp\achievements\icons\` and win over the pack's.
+Names missing in the mod's language come from English, then Russian. The mod looks for the pack in `mods\achievements\`, then in `pack\` in the data folder. Your own icons go in `icons\` in the data folder and win over the pack's.
 
 ## Where the data is
 
-`%LOCALAPPDATA%\larp\achievements`:
+The mod keeps its data where larp keeps the saves:
+
+- when `LARP_DATA_DIR` is set (larp's launchers set it), in `achievements` inside it, usually `Larp\data\achievements`;
+- otherwise in `%LOCALAPPDATA%\larp\achievements`, beside `%LOCALAPPDATA%\larp\data`, where larp keeps the saves when `larp.exe` is run directly.
+
+So a launcher start and a direct start keep separate progress, as larp's own saves do. On the first start in a new folder the mod copies progress, settings and your own icons over once from `%LOCALAPPDATA%\larp\achievements` (or the 1.0 folder); the old files stay where they are.
+
+In the folder:
 
 - `progress.txt`: progress, a line per achievement (id, percent, unlock time);
 - `config.ini`: settings;

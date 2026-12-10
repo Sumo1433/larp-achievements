@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0 (December 2026)
+
+- Data goes where larp keeps the saves: `<LARP_DATA_DIR>\achievements` (usually `Larp\data\achievements`) when `LARP_DATA_DIR` is set, read the way larp reads it; `%LOCALAPPDATA%\larp\achievements` otherwise.
+- Progress, settings and own icons move over once from the 2.0 folder (or the 1.0 one); the old files stay.
+- The log names the data folder and why it was picked.
+
 ## 2.0.0 (December 2026)
 
 - The libHttpClient import slots are found by name, in the mapped image or the game's file: any game build works, no exe hash.
