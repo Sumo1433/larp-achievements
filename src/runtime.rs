@@ -148,7 +148,7 @@ fn client(h: HANDLE) -> Option<RECT> {
 }
 
 /// Shows `c` in the layered window `win` at (x, y) with opacity `alpha`.
-fn present(win: HANDLE, c: &[u32], cw: usize, ch: usize, x: i32, y: i32, alpha: u8) {
+fn present(win: HANDLE, after: HANDLE, c: &[u32], cw: usize, ch: usize, (x, y): (i32, i32), alpha: u8) {
     unsafe {
         let bi = BITMAPINFOHEADER { size: 40, width: cw as i32, height: -(ch as i32), planes: 1, bit_count: 32, compression: 0,
             size_image: 0, xppm: 0, yppm: 0, clr_used: 0, clr_important: 0 };
@@ -163,8 +163,8 @@ fn present(win: HANDLE, c: &[u32], cw: usize, ch: usize, x: i32, y: i32, alpha: 
             let size = SIZE { cx: cw as i32, cy: ch as i32 };
             let src = POINT::default();
             UpdateLayeredWindow(win, std::ptr::null_mut(), &pos, &size, dc, &src, 0, &blend, 2);
-            // topmost, no move/size/activate, show
-            SetWindowPos(win, -1isize as HANDLE, 0, 0, 0, 0, 0x1 | 0x2 | 0x10 | 0x40);
+            // topmost (or just under `after`, so the toast and the list never take turns on top), no move/size/activate, show
+            SetWindowPos(win, after, 0, 0, 0, 0, 0x1 | 0x2 | 0x10 | 0x40);
             SelectObject(dc, old);
             DeleteObject(bmp);
         }
@@ -297,6 +297,7 @@ fn last_backup(dir: &Path) -> Option<PathBuf> {
 }
 
 fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
+    crate::block::own_thread();
     let class = wide("LarpAchievements");
     let wc = WNDCLASSW { style: 0, wndproc, cls_extra: 0, wnd_extra: 0, instance: unsafe { GetModuleHandleW(std::ptr::null()) },
         icon: std::ptr::null_mut(), cursor: std::ptr::null_mut(), background: std::ptr::null_mut(), menu_name: std::ptr::null(),
@@ -682,7 +683,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 let c: Canvas = skin::list(cfg.theme, lang, &pack, &progress, &|id| cache.get(&id).and_then(Option::as_ref), &st, s);
                 let x = r.left + (r.right - r.left - c.w as i32) / 2;
                 let y = r.top + (r.bottom - r.top - c.h as i32) / 2;
-                present(list_win, &c.bgra(), c.w, c.h, x, y, 255);
+                present(list_win, toast_win, &c.bgra(), c.w, c.h, (x, y), 255);
                 dirty = false;
             }
             (true, Some(_)) => {}
@@ -748,7 +749,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                         }
                         Theme::Xbox => {}
                     }
-                    present(toast_win, px, w, h, x, y, (a.clamp(0.0, 1.0) * 255.0) as u8);
+                    present(toast_win, -1isize as HANDLE, px, w, h, (x, y), (a.clamp(0.0, 1.0) * 255.0) as u8);
                 }
                 _ => {
                     unsafe { ShowWindow(toast_win, 0) };
