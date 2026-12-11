@@ -14,6 +14,8 @@ pub struct Config {
     pub toast_seconds: f32,
     /// Keys held together that open and close the list: up to three virtual keys, 0 for none.
     pub key: Keys,
+    /// Pad buttons held together that open and close the list: 2 or 3 of the XInput bits.
+    pub pad: u16,
     pub theme: Theme,
     /// Where the toast shows; `Auto` is the theme's own place.
     pub place: Place,
@@ -30,6 +32,7 @@ impl Default for Config {
             scale: 1.0,
             toast_seconds: 5.5,
             key: [0x7A, 0, 0],
+            pad: crate::input::LB | crate::input::RB | crate::input::DOWN,
             theme: Theme::Own,
             place: Place::Auto,
             volume: 80,
@@ -133,7 +136,10 @@ pub fn to_text(c: &Config) -> String {
          toast_seconds = {}\n\
          ; key: opens and closes the list: one key or up to three held together, like F11 or Ctrl+Shift+A\n\
          ;      (larp takes F6, F7, F8, F9, F10)\n\
-         key = {}\n",
+         key = {}\n\
+         ; pad: opens and closes the list from the pad: 2 or 3 buttons held together, like LB+RB+Down\n\
+         ;      (A B X Y LB RB L3 R3 View Menu Up Down Left Right Guide Touchpad; PlayStation names work too)\n\
+         pad = {}\n",
         c.language,
         c.theme.tag(),
         c.place.tag(),
@@ -143,6 +149,7 @@ pub fn to_text(c: &Config) -> String {
         c.scale,
         c.toast_seconds,
         key_name(c.key),
+        pad_name(c.pad, false),
         langs = langs.join(", "),
         places = places.join(", "),
     )
@@ -171,6 +178,7 @@ pub fn parse(text: &str) -> Config {
                 c.toast_seconds = v.parse::<f32>().ok().filter(|x| x.is_finite()).map_or(c.toast_seconds, |x| x.clamp(2.0, 15.0))
             }
             "key" => c.key = key_code(v).unwrap_or(c.key),
+            "pad" => c.pad = pad_code(v).filter(|p| !pad_taken(*p)).unwrap_or(c.pad),
             "theme" => c.theme = pick(&Theme::ALL, Theme::tag, v).unwrap_or(c.theme),
             "place" => c.place = pick(&Place::ALL, Place::tag, v).unwrap_or(c.place),
             "volume" => c.volume = v.parse::<u32>().map_or(c.volume, |x| x.min(100) as u8),
@@ -279,6 +287,44 @@ pub fn key_taken(k: Keys) -> bool {
     }
 }
 
+/// Pad buttons by their bit: the Xbox name, the PlayStation name, other names taken in the file.
+const BUTTONS: [(u16, &str, &str, &str); 16] = {
+    use crate::input::*;
+    [
+        (LB, "LB", "L1", ""), (RB, "RB", "R1", ""), (L3, "L3", "L3", "LS"), (R3, "R3", "R3", "RS"),
+        (BACK, "View", "Create", "Back"), (START, "Menu", "Options", "Start"), (HOME, "Guide", "PS", "Home"),
+        (TOUCHPAD, "Touchpad", "Touchpad", "Share"),
+        (UP, "Up", "Up", ""), (DOWN, "Down", "Down", ""), (LEFT, "Left", "Left", ""), (RIGHT, "Right", "Right", ""),
+        (A, "A", "Cross", ""), (B, "B", "Circle", ""), (X, "X", "Square", ""), (Y, "Y", "Triangle", ""),
+    ]
+};
+
+/// `LB+RB+Down` (or `L1+R1+Down`) to its bits; `None` for an unknown name or more than three.
+pub fn pad_code(text: &str) -> Option<u16> {
+    let parts: Vec<&str> = text.split('+').map(str::trim).filter(|p| !p.is_empty()).collect();
+    if parts.is_empty() || parts.len() > 3 {
+        return None;
+    }
+    let mut m = 0u16;
+    for p in parts {
+        let b = BUTTONS.iter().find(|b| [b.1, b.2, b.3].iter().any(|n| !n.is_empty() && n.eq_ignore_ascii_case(p)))?;
+        m |= b.0;
+    }
+    Some(m)
+}
+
+/// The name shown for pad buttons, with PlayStation names for a PlayStation pad.
+pub fn pad_name(m: u16, ps: bool) -> String {
+    BUTTONS.iter().filter(|b| m & b.0 != 0).map(|b| if ps { b.2 } else { b.1 }).collect::<Vec<_>>().join("+")
+}
+
+/// Why buttons cannot open the list: fewer than 2 or more than 3 (one button is the game's),
+/// or what the game (L3+R3) and larp (LB+RB+View) already use.
+pub fn pad_taken(m: u16) -> bool {
+    use crate::input::*;
+    !(2..=3).contains(&m.count_ones()) || m == L3 | R3 || m == LB | RB | BACK
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,6 +339,7 @@ mod tests {
             scale: 1.4,
             toast_seconds: 8.0,
             key: [0x11, 0x10, b'A'],
+            pad: crate::input::LB | crate::input::Y,
             theme: Theme::PlayStation,
             place: Place::TopLeft,
             volume: 35,
@@ -316,6 +363,13 @@ mod tests {
         assert_eq!(key_name([0x12, 0xC0, 0]), "Alt+`");
         assert_eq!(key_code("Num5+0xE2"), Some([0x65, 0xE2, 0]));
         assert_eq!(key_name(key_code("Shift+\\").unwrap()), "Shift+\\");
+        use crate::input::*;
+        assert_eq!(c.pad, LB | RB | DOWN);
+        assert_eq!(parse("pad = l1 + Triangle").pad, LB | Y);
+        assert_eq!(parse("pad = A").pad, LB | RB | DOWN);
+        assert_eq!(parse("pad = LB+RB+View").pad, LB | RB | DOWN);
+        assert_eq!(parse("pad = A+B+X+Y").pad, LB | RB | DOWN);
+        assert_eq!((pad_name(LB | RB | DOWN, false), pad_name(LB | A, true)), ("LB+RB+Down".into(), "L1+Cross".into()));
         assert!(key_taken([0x1B, 0, 0]) && key_taken([0x77, 0, 0]) && !key_taken([0x11, 0x1B, 0]) && !key_taken([0x7A, 0, 0]));
         let c = parse("theme = PlayStation\nplace = nowhere\nvolume = 400");
         assert_eq!((c.theme, c.place, c.volume), (Theme::PlayStation, Place::Auto, 100));

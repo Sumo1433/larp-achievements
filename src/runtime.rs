@@ -352,6 +352,8 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
     // recording a new list key: what was pressed so far, whether the press that started it
     // was let go, when it started
     let mut capture: Option<(Vec<u8>, bool, Instant)> = None;
+    // the same for the pad buttons: bits so far, let go, started
+    let mut pad_capture: Option<(u16, bool, Instant)> = None;
     let mut list_open = false;
     // after closing, the game keeps seeing nothing until the closing press is let go
     let mut release_guard = false;
@@ -401,7 +403,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         let rect = client(game);
         let focused = !game.is_null() && unsafe { GetForegroundWindow() } == game;
 
-        // input: the config key or LB+RB+down opens and closes the list (L3+R3 is the game's,
+        // input: the config key or pad buttons (LB+RB+down at first) open and close the list (L3+R3 is the game's,
         // LB+RB+View larp's menu). While it is open the game sees neither keys nor pad, so plain
         // buttons work: B / Esc close, LB RB / Tab change the tab, the d-pad and arrows move.
         let key = |vk: i32| unsafe { GetAsyncKeyState(vk) } as u16 & 0x8000 != 0;
@@ -414,9 +416,46 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         let b = xbox | ps;
         let prev_pad = prev_xbox | prev_ps;
         let down = |mask: u16| b & mask == mask && prev_pad & mask != mask;
-        let combo = down(DOWN | LB | RB);
+        let combo = down(cfg.pad);
         let mut toggled = false;
-        if let Some((got, armed_keys, _)) = &mut capture {
+        if let Some((got, armed_pad, t0)) = &mut pad_capture {
+            let w = i18n::settings_words(lang);
+            let ps = st.device == Device::PlayStation;
+            let timed_out = t0.elapsed() > Duration::from_secs(10);
+            if !*armed_pad {
+                *armed_pad = b == 0;
+            } else {
+                let before = *got;
+                for bit in (0..16).map(|i| 1u16 << i) {
+                    if b & bit != 0 && got.count_ones() < 3 {
+                        *got |= bit;
+                    }
+                }
+                if *got != before {
+                    note = format!("{}   {}", w.pad_press, config::pad_name(*got, ps));
+                    dirty = true;
+                }
+                if b == 0 && *got != 0 {
+                    if config::pad_taken(*got) {
+                        note = w.pad_taken.to_string();
+                    } else {
+                        cfg.pad = *got;
+                        let _ = std::fs::write(&cfg_path, config::to_text(&cfg));
+                        log(&format!("pad buttons set to {}", config::pad_name(cfg.pad, false)));
+                        note.clear();
+                    }
+                    pad_capture = None;
+                    dirty = true;
+                }
+            }
+            if pad_capture.is_some() && (timed_out || pressed(1)) {
+                pad_capture = None;
+                note.clear();
+                dirty = true;
+            }
+            // the buttons being recorded do nothing else
+            toggled = true;
+        } else if let Some((got, armed_keys, _)) = &mut capture {
             let w = i18n::settings_words(lang);
             // every key but mouse buttons, IME keys, Win and the left/right copies of Ctrl Shift Alt
             let usable = |v: u8| !matches!(v, 0x01..=0x07 | 0x15..=0x1A | 0x5B | 0x5C | 0xA0..=0xA5 | 0xE5 | 0xE7 | 0xFF);
@@ -547,6 +586,10 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                             armed = Some((item, Instant::now()));
                             note = w.reset_ask.to_string();
                         }
+                        settings::Item::Pad => {
+                            pad_capture = Some((0, false, Instant::now()));
+                            note = w.pad_press.to_string();
+                        }
                         settings::Item::Key => {
                             capture = Some((Vec::new(), false, Instant::now()));
                             note = w.key_press.to_string();
@@ -592,6 +635,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         }
         if !list_open {
             capture = None;
+            pad_capture = None;
         }
         prev_keys = keys;
         (prev_xbox, prev_ps) = (xbox, ps);
@@ -626,7 +670,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 }
                 let chh = (r.bottom - r.top) as f32;
                 let s = ((chh / 1080.0) * cfg.scale).clamp(0.6, 2.0).min(chh * 0.96 / 900.0);
-                st.settings = settings::view(&cfg, lang, sel, &note);
+                st.settings = settings::view(&cfg, lang, sel, &note, st.device == Device::PlayStation);
                 // icons first: the drawing borrows them
                 for id in pack.all_ids(progress.items.keys().copied()) {
                     icons.get(&pack, id);
