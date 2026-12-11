@@ -29,14 +29,37 @@ mod imp {
                 let dc = CreateCompatibleDC(std::ptr::null_mut());
                 let face = wide("Segoe UI");
                 // ANTIALIASED_QUALITY: grey coverage that keeps its shape on any background
-                let font = CreateFontW(-(px.round() as i32), 0, 0, 0, weight as i32, 0, 0, 0, 1, 0, 0, 4, 0, face.as_ptr());
+                let font = CreateFontW(
+                    -(px.round() as i32),
+                    0,
+                    0,
+                    0,
+                    weight as i32,
+                    0,
+                    0,
+                    0,
+                    1,
+                    0,
+                    0,
+                    4,
+                    0,
+                    face.as_ptr(),
+                );
                 let old = SelectObject(dc, font);
                 Dc { dc, font, old }
             }
         }
         fn size(&self, s: &[u16]) -> (i32, i32) {
             let mut r = RECT::default();
-            unsafe { DrawTextW(self.dc, s.as_ptr(), s.len() as i32, &mut r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX) };
+            unsafe {
+                DrawTextW(
+                    self.dc,
+                    s.as_ptr(),
+                    s.len() as i32,
+                    &mut r,
+                    DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX,
+                )
+            };
             (r.right - r.left, r.bottom - r.top)
         }
     }
@@ -61,25 +84,55 @@ mod imp {
         let (w, h) = d.size(&t);
         let (w, h) = (w.max(1) + 2, h.max(1));
         unsafe {
-            let bi = BITMAPINFOHEADER { size: 40, width: w, height: -h, planes: 1, bit_count: 32, compression: 0,
-                size_image: 0, xppm: 0, yppm: 0, clr_used: 0, clr_important: 0 };
+            let bi = BITMAPINFOHEADER {
+                size: 40,
+                width: w,
+                height: -h,
+                planes: 1,
+                bit_count: 32,
+                compression: 0,
+                size_image: 0,
+                xppm: 0,
+                yppm: 0,
+                clr_used: 0,
+                clr_important: 0,
+            };
             let mut bits: *mut c_void = std::ptr::null_mut();
             let bmp = CreateDIBSection(d.dc, &bi, 0, &mut bits, std::ptr::null_mut(), 0);
             if bmp.is_null() || bits.is_null() {
-                return Mask { w: 1, h: 1, a: vec![0] };
+                return Mask {
+                    w: 1,
+                    h: 1,
+                    a: vec![0],
+                };
             }
             let old = SelectObject(d.dc, bmp);
             std::ptr::write_bytes(bits as *mut u32, 0, (w * h) as usize);
             SetBkMode(d.dc, 1);
             SetTextColor(d.dc, 0x00ff_ffff);
-            let mut r = RECT { left: 1, top: 0, right: w, bottom: h };
-            DrawTextW(d.dc, t.as_ptr(), t.len() as i32, &mut r, DT_SINGLELINE | DT_NOPREFIX);
+            let mut r = RECT {
+                left: 1,
+                top: 0,
+                right: w,
+                bottom: h,
+            };
+            DrawTextW(
+                d.dc,
+                t.as_ptr(),
+                t.len() as i32,
+                &mut r,
+                DT_SINGLELINE | DT_NOPREFIX,
+            );
             GdiFlush();
             let px = std::slice::from_raw_parts(bits as *const u32, (w * h) as usize);
             let a = px.iter().map(|p| ((p >> 8) & 255) as u8).collect();
             SelectObject(d.dc, old);
             DeleteObject(bmp);
-            Mask { w: w as usize, h: h as usize, a }
+            Mask {
+                w: w as usize,
+                h: h as usize,
+                a,
+            }
         }
     }
 }
@@ -101,7 +154,10 @@ mod imp {
     ];
 
     fn load(env: &str, list: &[&str]) -> Option<fontdue::Font> {
-        let paths = std::env::var(env).ok().into_iter().chain(list.iter().map(|s| s.to_string()));
+        let paths = std::env::var(env)
+            .ok()
+            .into_iter()
+            .chain(list.iter().map(|s| s.to_string()));
         for p in paths {
             if let Ok(b) = std::fs::read(&p) {
                 if let Ok(f) = fontdue::Font::from_bytes(b, fontdue::FontSettings::default()) {
@@ -116,19 +172,28 @@ mod imp {
         static R: OnceLock<Option<fontdue::Font>> = OnceLock::new();
         static B: OnceLock<Option<fontdue::Font>> = OnceLock::new();
         if bold {
-            B.get_or_init(|| load("ACH_FONT_BOLD", &BOLD).or_else(|| load("ACH_FONT", &REGULAR))).as_ref()
+            B.get_or_init(|| load("ACH_FONT_BOLD", &BOLD).or_else(|| load("ACH_FONT", &REGULAR)))
+                .as_ref()
         } else {
             R.get_or_init(|| load("ACH_FONT", &REGULAR)).as_ref()
         }
     }
 
     pub fn width(s: &str, px: f32, weight: u16) -> f32 {
-        let Some(f) = font(weight >= 600) else { return s.chars().count() as f32 * px * 0.55 };
+        let Some(f) = font(weight >= 600) else {
+            return s.chars().count() as f32 * px * 0.55;
+        };
         s.chars().map(|c| f.metrics(c, px).advance_width).sum()
     }
 
     pub fn render(s: &str, px: f32, weight: u16) -> Mask {
-        let Some(f) = font(weight >= 600) else { return Mask { w: 1, h: 1, a: vec![0] } };
+        let Some(f) = font(weight >= 600) else {
+            return Mask {
+                w: 1,
+                h: 1,
+                a: vec![0],
+            };
+        };
         let lm = f.horizontal_line_metrics(px).unwrap();
         let h = (lm.ascent - lm.descent).ceil().max(1.0) as usize;
         let w = width(s, px, weight).ceil() as usize + 2;
@@ -153,7 +218,47 @@ mod imp {
     }
 }
 
-pub use imp::{render, width};
+use std::{cell::RefCell, collections::HashMap, sync::Arc};
+
+type TextKey = (String, u32, u16);
+// GDI masks are immutable. Keep a bounded, per-render-thread cache, including measurements:
+// animation must not create hundreds of DCs and bitmaps on every frame.
+thread_local! {
+    static MASKS: RefCell<HashMap<TextKey, Arc<Mask>>> = RefCell::new(HashMap::new());
+    static WIDTHS: RefCell<HashMap<TextKey, f32>> = RefCell::new(HashMap::new());
+}
+
+pub fn width(s: &str, px: f32, weight: u16) -> f32 {
+    WIDTHS.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let key = (s.to_string(), px.to_bits(), weight);
+        if let Some(w) = cache.get(&key) {
+            return *w;
+        }
+        let w = imp::width(s, px, weight);
+        if cache.len() >= 4096 {
+            cache.clear();
+        }
+        cache.insert(key, w);
+        w
+    })
+}
+
+pub fn render(s: &str, px: f32, weight: u16) -> Arc<Mask> {
+    MASKS.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let key = (s.to_string(), px.to_bits(), weight);
+        if let Some(mask) = cache.get(&key) {
+            return Arc::clone(mask);
+        }
+        let mask = Arc::new(imp::render(s, px, weight));
+        if cache.len() >= 2048 {
+            cache.clear();
+        }
+        cache.insert(key, Arc::clone(&mask));
+        mask
+    })
+}
 
 /// `s` cut to fit `max` pixels, with an ellipsis when cut.
 pub fn fit(s: &str, px: f32, weight: u16, max: f32) -> String {
@@ -164,12 +269,22 @@ pub fn fit(s: &str, px: f32, weight: u16, max: f32) -> String {
     let (mut lo, mut hi) = (0usize, chars.len());
     while lo < hi {
         let mid = (lo + hi).div_ceil(2);
-        let t: String = chars[..mid].iter().collect::<String>().trim_end().to_string() + "…";
+        let t: String = chars[..mid]
+            .iter()
+            .collect::<String>()
+            .trim_end()
+            .to_string()
+            + "…";
         if width(&t, px, weight) <= max {
             lo = mid;
         } else {
             hi = mid - 1;
         }
     }
-    chars[..lo].iter().collect::<String>().trim_end().to_string() + "…"
+    chars[..lo]
+        .iter()
+        .collect::<String>()
+        .trim_end()
+        .to_string()
+        + "…"
 }

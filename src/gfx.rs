@@ -8,14 +8,24 @@ pub struct Rgba(pub f32, pub f32, pub f32, pub f32);
 
 impl Rgba {
     pub const fn hex(v: u32) -> Rgba {
-        Rgba(((v >> 16) & 255) as f32 / 255.0, ((v >> 8) & 255) as f32 / 255.0, (v & 255) as f32 / 255.0, 1.0)
+        Rgba(
+            ((v >> 16) & 255) as f32 / 255.0,
+            ((v >> 8) & 255) as f32 / 255.0,
+            (v & 255) as f32 / 255.0,
+            1.0,
+        )
     }
     pub const fn a(self, a: f32) -> Rgba {
         Rgba(self.0, self.1, self.2, a)
     }
     pub fn mix(self, o: Rgba, t: f32) -> Rgba {
         let l = |a: f32, b: f32| a + (b - a) * t;
-        Rgba(l(self.0, o.0), l(self.1, o.1), l(self.2, o.2), l(self.3, o.3))
+        Rgba(
+            l(self.0, o.0),
+            l(self.1, o.1),
+            l(self.2, o.2),
+            l(self.3, o.3),
+        )
     }
 }
 
@@ -32,7 +42,8 @@ impl Paint {
             Paint::Solid(c) => c,
             Paint::Linear(a, b, x0, y0, x1, y1) => {
                 let (dx, dy) = (x1 - x0, y1 - y0);
-                let t = (((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy).max(1e-6)).clamp(0.0, 1.0);
+                let t = (((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy).max(1e-6))
+                    .clamp(0.0, 1.0);
                 a.mix(b, t)
             }
         }
@@ -59,11 +70,37 @@ pub enum Align {
     Right,
 }
 
+#[derive(Clone)]
 pub struct Canvas {
     pub w: usize,
     pub h: usize,
     /// premultiplied RGBA, 0 to 1
-    px: Vec<[f32; 4]>,
+    px: std::sync::Arc<Vec<[f32; 4]>>,
+    patches: Vec<(usize, [f32; 4])>,
+    opacity: f32,
+    underlay: Option<std::sync::Arc<Vec<[f32; 4]>>>,
+    entrance: Option<Entrance>,
+    rows: Option<Rows>,
+}
+
+#[derive(Clone, Copy)]
+struct Entrance {
+    alpha: f32,
+    dx: f32,
+    dy: f32,
+    scale: f32,
+}
+#[derive(Clone)]
+struct Rows {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    step: f32,
+    gap: f32,
+    cols: usize,
+    times: Vec<f32>,
+    previous: Option<std::sync::Arc<Canvas>>,
 }
 
 /// Signed distance from (px, py) to a rounded rectangle; negative inside.
@@ -71,20 +108,261 @@ fn rrect_sd(px: f32, py: f32, x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
     let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
     let qx = (px - (x + w / 2.0)).abs() - (w / 2.0 - r);
     let qy = (py - (y + h / 2.0)).abs() - (h / 2.0 - r);
-    (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r
+    if qx <= 0.0 || qy <= 0.0 {
+        qx.max(qy) - r
+    } else {
+        (qx * qx + qy * qy).sqrt() - r
+    }
 }
 
 impl Canvas {
+    /// Remember the panel behind its content, sharing the buffer until drawing resumes.
+    pub fn mark_underlay(&mut self) {
+        self.underlay = Some(std::sync::Arc::clone(&self.px));
+    }
+
+    pub fn animate_rows(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        step: f32,
+        gap: f32,
+        cols: usize,
+        times: Vec<f32>,
+    ) {
+        if times.iter().any(|t| *t < 0.999) {
+            self.rows = Some(Rows {
+                x,
+                y,
+                w,
+                h,
+                step,
+                gap,
+                cols,
+                times,
+                previous: None,
+            });
+        }
+    }
+
+    pub fn transition_from(&mut self, previous: Option<Canvas>) {
+        if let Some(rows) = &mut self.rows {
+            rows.previous = previous.map(std::sync::Arc::new);
+        }
+    }
+
+    pub fn background_strip(&self, x: usize, y: usize, w: usize, h: usize) -> Canvas {
+        let mut out = Canvas::new(w, h);
+        let src = self.underlay.as_ref().unwrap_or(&self.px);
+        let dest = std::sync::Arc::make_mut(&mut out.px);
+        for row in 0..h {
+            dest[row * w..(row + 1) * w]
+                .copy_from_slice(&src[(row + y) * self.w + x..(row + y) * self.w + x + w]);
+        }
+        out
+    }
+
+    pub fn patch_region(&mut self, src: &Canvas, x: usize, y: usize) {
+        for sy in 0..src.h.min(self.h.saturating_sub(y)) {
+            for sx in 0..src.w.min(self.w.saturating_sub(x)) {
+                self.patches
+                    .push(((y + sy) * self.w + x + sx, src.output_pixel(sx, sy)));
+            }
+        }
+    }
+
+    pub fn patch_over(&mut self, src: &Canvas, x: usize, y: usize) {
+        let mut patches = src.patches.iter().peekable();
+        for sy in 0..src.h.min(self.h.saturating_sub(y)) {
+            for sx in 0..src.w.min(self.w.saturating_sub(x)) {
+                let i = (y + sy) * self.w + x + sx;
+                let j = sy * src.w + sx;
+                while patches.peek().is_some_and(|p| p.0 < j) {
+                    patches.next();
+                }
+                let a = if src.entrance.is_some() || src.rows.is_some() {
+                    src.output_pixel(sx, sy)
+                } else if patches.peek().is_some_and(|p| p.0 == j) {
+                    patches.next().unwrap().1
+                } else {
+                    src.px[j]
+                };
+                let b = self.px[i];
+                if a[3] > 0.0 {
+                    self.patches.push((
+                        i,
+                        [
+                            a[0] + b[0] * (1.0 - a[3]),
+                            a[1] + b[1] * (1.0 - a[3]),
+                            a[2] + b[2] * (1.0 - a[3]),
+                            a[3] + b[3] * (1.0 - a[3]),
+                        ],
+                    ));
+                }
+            }
+        }
+    }
+
+    fn sample(&self, x: usize, y: usize) -> [f32; 4] {
+        let i = y * self.w + x;
+        let mut p = self
+            .patches
+            .binary_search_by_key(&i, |p| p.0)
+            .map_or(self.px[i], |k| self.patches[k].1);
+        if let (Some(rows), Some(bg)) = (&self.rows, &self.underlay) {
+            let row = ((y as f32 - rows.y + 1.0) / rows.step).floor();
+            let col = ((x as f32 - rows.x + 1.0) / (rows.w + rows.gap)).floor();
+            if row >= 0.0
+                && col >= 0.0
+                && (col as usize) < rows.cols
+                && x as f32 >= rows.x - 1.0
+                && y as f32 >= rows.y - 1.0
+            {
+                let slot = row as usize * rows.cols + col as usize;
+                if let Some(t) = rows.times.get(slot) {
+                    let top = rows.y + row * rows.step;
+                    if (y as f32) < top + rows.step {
+                        let sy = y as f32 - (1.0 - t) * 12.0;
+                        let backdrop = rows.previous.as_ref().map_or(bg[i], |old| {
+                            old.output_pixel(x.min(old.w - 1), y.min(old.h - 1))
+                        });
+                        p = backdrop;
+                        if sy >= top - 1.0
+                            && sy < top + rows.h + 1.0
+                            && (x as f32) < rows.x + col * (rows.w + rows.gap) + rows.w + 1.0
+                        {
+                            let si = sy as usize * self.w + x;
+                            let src = self
+                                .patches
+                                .binary_search_by_key(&si, |p| p.0)
+                                .map_or(self.px[si], |k| self.patches[k].1);
+                            p = std::array::from_fn(|k| src[k] * t + backdrop[k] * (1.0 - t));
+                        }
+                    }
+                }
+            }
+        }
+        p
+    }
+
+    fn output_pixel(&self, x: usize, y: usize) -> [f32; 4] {
+        if let Some(e) = self.entrance {
+            let fx = (x as f32 - e.dx - self.w as f32 * 0.5) / e.scale + self.w as f32 * 0.5;
+            let fy = (y as f32 - e.dy - self.h as f32 * 0.5) / e.scale + self.h as f32 * 0.5;
+            if fx < 0.0 || fy < 0.0 || fx >= self.w as f32 || fy >= self.h as f32 {
+                return [0.0; 4];
+            }
+            self.sample(fx as usize, fy as usize).map(|v| v * e.alpha)
+        } else {
+            self.sample(x, y)
+        }
+    }
+
+    pub fn finish_patches(&mut self) {
+        self.patches.sort_unstable_by_key(|p| p.0);
+    }
+    /// Composite a rendered panel without round-tripping through an image file.
+    pub fn place(&mut self, src: &Canvas, x: usize, y: usize) {
+        for sy in 0..src.h.min(self.h.saturating_sub(y)) {
+            for sx in 0..src.w.min(self.w.saturating_sub(x)) {
+                let p = src.output_pixel(sx, sy);
+                if p[3] > 0.0 {
+                    self.over(
+                        x + sx,
+                        y + sy,
+                        Rgba(p[0] / p[3], p[1] / p[3], p[2] / p[3], p[3]),
+                        1.0,
+                    );
+                }
+            }
+        }
+    }
+
+    /// A restrained travelling reflection, clipped analytically to this surface.
+    pub fn sheen(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, phase: f32, strength: f32) {
+        let band = (w * 0.18).max(18.0);
+        let centre = x - band + phase.rem_euclid(1.0) * (w + band * 2.0);
+        if std::sync::Arc::strong_count(&self.px) > 1 {
+            // Cached surfaces share their large immutable buffer. A glint changes only a
+            // narrow strip, so store those pixels separately rather than copy 16 MB/frame.
+            for py in y.max(0.0) as usize..((y + h).ceil().max(0.0) as usize).min(self.h) {
+                for px in (centre - band).max(x).max(0.0) as usize
+                    ..((centre + band).min(x + w).ceil().max(0.0) as usize).min(self.w)
+                {
+                    let (fx, fy) = (px as f32 + 0.5, py as f32 + 0.5);
+                    let t =
+                        (1.0 - ((fx - centre + (fy - y - h * 0.5) * 0.3) / band).abs()).max(0.0);
+                    let a =
+                        t * t * strength * (0.5 - rrect_sd(fx, fy, x, y, w, h, r)).clamp(0.0, 1.0);
+                    if a > 0.0 {
+                        let i = py * self.w + px;
+                        let p = self.px[i];
+                        self.patches.push((
+                            i,
+                            [
+                                a + p[0] * (1.0 - a),
+                                a + p[1] * (1.0 - a),
+                                a + p[2] * (1.0 - a),
+                                a + p[3] * (1.0 - a),
+                            ],
+                        ));
+                    }
+                }
+            }
+            return;
+        }
+        self.fill(
+            (centre - band).max(x),
+            y,
+            (centre + band).min(x + w),
+            y + h,
+            Rgba(1.0, 1.0, 1.0, strength).into(),
+            |px, py| {
+                let t = (1.0 - ((px - centre + (py - y - h * 0.5) * 0.3) / band).abs()).max(0.0);
+                t * t * (0.5 - rrect_sd(px, py, x, y, w, h, r)).clamp(0.0, 1.0)
+            },
+        );
+    }
+
+    /// Centre-based opening scale and opacity; same dimensions preserve window placement.
+    pub fn reveal(mut self, t: f32, dx: f32, dy: f32, scale: f32) -> Canvas {
+        if t >= 0.999 && dx.abs() < 0.01 && dy.abs() < 0.01 && (scale - 1.0).abs() < 0.001 {
+            return self;
+        }
+        self.entrance = Some(Entrance {
+            alpha: t,
+            dx,
+            dy,
+            scale,
+        });
+        self
+    }
+
     pub fn new(w: usize, h: usize) -> Canvas {
-        Canvas { w, h, px: vec![[0.0; 4]; w * h] }
+        Canvas {
+            w,
+            h,
+            px: std::sync::Arc::new(vec![[0.0; 4]; w * h]),
+            patches: Vec::new(),
+            opacity: 1.0,
+            underlay: None,
+            entrance: None,
+            rows: None,
+        }
+    }
+
+    pub fn opacity(&mut self, alpha: f32) {
+        self.opacity = alpha.clamp(0.0, 1.0);
     }
 
     fn over(&mut self, x: usize, y: usize, c: Rgba, k: f32) {
-        let a = (c.3 * k).clamp(0.0, 1.0);
+        let a = (c.3 * k * self.opacity).clamp(0.0, 1.0);
         if a <= 0.0 {
             return;
         }
-        let p = &mut self.px[y * self.w + x];
+        let p = &mut std::sync::Arc::make_mut(&mut self.px)[y * self.w + x];
         p[0] = c.0 * a + p[0] * (1.0 - a);
         p[1] = c.1 * a + p[1] * (1.0 - a);
         p[2] = c.2 * a + p[2] * (1.0 - a);
@@ -92,7 +370,15 @@ impl Canvas {
     }
 
     /// Paints `paint` with coverage `cov(x, y)` (pixel centres) over the box (x0, y0)-(x1, y1).
-    pub fn fill(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, paint: Paint, cov: impl Fn(f32, f32) -> f32) {
+    pub fn fill(
+        &mut self,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        paint: Paint,
+        cov: impl Fn(f32, f32) -> f32,
+    ) {
         let xs = x0.floor().max(0.0) as usize;
         let ys = y0.floor().max(0.0) as usize;
         let xe = (x1.ceil().max(0.0) as usize).min(self.w);
@@ -109,21 +395,49 @@ impl Canvas {
     }
 
     pub fn rrect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, paint: impl Into<Paint>) {
-        self.fill(x - 1.0, y - 1.0, x + w + 1.0, y + h + 1.0, paint.into(), |px, py| 0.5 - rrect_sd(px, py, x, y, w, h, r));
+        self.fill(
+            x - 1.0,
+            y - 1.0,
+            x + w + 1.0,
+            y + h + 1.0,
+            paint.into(),
+            |px, py| 0.5 - rrect_sd(px, py, x, y, w, h, r),
+        );
     }
 
     /// A border of width `t` inside the rounded rectangle.
-    pub fn rrect_line(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, t: f32, paint: impl Into<Paint>) {
-        self.fill(x - 1.0, y - 1.0, x + w + 1.0, y + h + 1.0, paint.into(), |px, py| {
-            let d = rrect_sd(px, py, x, y, w, h, r);
-            (0.5 - d).min(0.5 + d + t)
-        });
+    pub fn rrect_line(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        r: f32,
+        t: f32,
+        paint: impl Into<Paint>,
+    ) {
+        self.fill(
+            x - 1.0,
+            y - 1.0,
+            x + w + 1.0,
+            y + h + 1.0,
+            paint.into(),
+            |px, py| {
+                let d = rrect_sd(px, py, x, y, w, h, r);
+                (0.5 - d).min(0.5 + d + t)
+            },
+        );
     }
 
     pub fn circle(&mut self, cx: f32, cy: f32, r: f32, paint: impl Into<Paint>) {
-        self.fill(cx - r - 1.0, cy - r - 1.0, cx + r + 1.0, cy + r + 1.0, paint.into(), |px, py| {
-            r + 0.5 - ((px - cx).powi(2) + (py - cy).powi(2)).sqrt()
-        });
+        self.fill(
+            cx - r - 1.0,
+            cy - r - 1.0,
+            cx + r + 1.0,
+            cy + r + 1.0,
+            paint.into(),
+            |px, py| r + 0.5 - ((px - cx).powi(2) + (py - cy).powi(2)).sqrt(),
+        );
     }
 
     /// A ring of thickness `t`, from 12 o'clock clockwise over `frac` of the circle.
@@ -137,65 +451,75 @@ impl Canvas {
         let cap = |a: f32| (cx + rm * a.sin(), cy - rm * a.cos());
         let (sx, sy) = cap(0.0);
         let (ex, ey) = cap(end);
-        self.fill(cx - r - 1.0, cy - r - 1.0, cx + r + 1.0, cy + r + 1.0, paint.into(), |px, py| {
-            let (dx, dy) = (px - cx, py - cy);
-            let d = (dx * dx + dy * dy).sqrt();
-            let band = (0.5 - (d - rm).abs() + t / 2.0).clamp(0.0, 1.0);
-            let mut ang = dx.atan2(-dy);
-            if ang < 0.0 {
-                ang += std::f32::consts::TAU;
-            }
-            let inside = if frac >= 1.0 || ang <= end { band } else { 0.0 };
-            // round caps
-            let capk = |qx: f32, qy: f32| t / 2.0 + 0.5 - ((px - qx).powi(2) + (py - qy).powi(2)).sqrt();
-            inside.max(capk(sx, sy)).max(capk(ex, ey))
-        });
+        self.fill(
+            cx - r - 1.0,
+            cy - r - 1.0,
+            cx + r + 1.0,
+            cy + r + 1.0,
+            paint.into(),
+            |px, py| {
+                let (dx, dy) = (px - cx, py - cy);
+                let d = (dx * dx + dy * dy).sqrt();
+                let band = (0.5 - (d - rm).abs() + t / 2.0).clamp(0.0, 1.0);
+                let mut ang = dx.atan2(-dy);
+                if ang < 0.0 {
+                    ang += std::f32::consts::TAU;
+                }
+                let inside = if frac >= 1.0 || ang <= end { band } else { 0.0 };
+                // round caps
+                let capk = |qx: f32, qy: f32| {
+                    t / 2.0 + 0.5 - ((px - qx).powi(2) + (py - qy).powi(2)).sqrt()
+                };
+                inside.max(capk(sx, sy)).max(capk(ex, ey))
+            },
+        );
     }
 
     /// A thick line segment with round ends.
     pub fn line(&mut self, ax: f32, ay: f32, bx: f32, by: f32, t: f32, paint: impl Into<Paint>) {
         let h = t / 2.0;
-        self.fill(ax.min(bx) - h - 1.0, ay.min(by) - h - 1.0, ax.max(bx) + h + 1.0, ay.max(by) + h + 1.0, paint.into(), |px, py| {
-            let (dx, dy) = (bx - ax, by - ay);
-            let k = (((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy).max(1e-6)).clamp(0.0, 1.0);
-            h + 0.5 - ((px - ax - k * dx).powi(2) + (py - ay - k * dy).powi(2)).sqrt()
-        });
+        self.fill(
+            ax.min(bx) - h - 1.0,
+            ay.min(by) - h - 1.0,
+            ax.max(bx) + h + 1.0,
+            ay.max(by) + h + 1.0,
+            paint.into(),
+            |px, py| {
+                let (dx, dy) = (bx - ax, by - ay);
+                let k = (((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy).max(1e-6))
+                    .clamp(0.0, 1.0);
+                h + 0.5 - ((px - ax - k * dx).powi(2) + (py - ay - k * dy).powi(2)).sqrt()
+            },
+        );
     }
 
     /// A soft shadow of a rounded rectangle: its shape, blurred by `blur` pixels.
     pub fn shadow(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, blur: f32, c: Rgba) {
-        let pad = (blur * 2.0).ceil();
-        let (bx, by) = ((x - pad).floor(), (y - pad).floor());
-        let (bw, bh) = ((w + pad * 2.0).ceil() as usize + 2, (h + pad * 2.0).ceil() as usize + 2);
-        let mut m: Vec<f32> = (0..bw * bh)
-            .map(|i| {
-                let (px, py) = (bx + (i % bw) as f32 + 0.5, by + (i / bw) as f32 + 0.5);
-                (0.5 - rrect_sd(px, py, x, y, w, h, r)).clamp(0.0, 1.0)
-            })
-            .collect();
-        // three box blurs make a near-Gaussian one
-        let rad = ((blur / 2.0).round() as usize).max(1);
-        for _ in 0..3 {
-            m = box_blur(&m, bw, bh, rad, true);
-            m = box_blur(&m, bw, bh, rad, false);
-        }
-        for j in 0..bh {
-            for i in 0..bw {
-                let (cx, cy) = (bx as i64 + i as i64, by as i64 + j as i64);
-                if cx >= 0 && cy >= 0 && (cx as usize) < self.w && (cy as usize) < self.h {
-                    self.over(cx as usize, cy as usize, c, m[j * bw + i]);
-                }
-            }
-        }
+        // Analytic distance falloff avoids six full-size temporary blur buffers.
+        let pad = blur * 3.0;
+        self.fill(
+            x - pad,
+            y - pad,
+            x + w + pad,
+            y + h + pad,
+            c.into(),
+            |px, py| {
+                let d = rrect_sd(px, py, x, y, w, h, r).max(0.0);
+                (-0.5 * (d / (blur * 0.35).max(0.5)).powi(2)).exp()
+            },
+        );
     }
 
     /// Keeps only what lies inside the rounded rectangle (x, y, w, h): for shapes that unfold.
     pub fn clip_rrect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
         for py in 0..self.h {
             for px in 0..self.w {
-                let k = (0.5 - rrect_sd(px as f32 + 0.5, py as f32 + 0.5, x, y, w, h, r)).clamp(0.0, 1.0);
+                let k = (0.5 - rrect_sd(px as f32 + 0.5, py as f32 + 0.5, x, y, w, h, r))
+                    .clamp(0.0, 1.0);
                 if k < 1.0 {
-                    self.px[py * self.w + px].iter_mut().for_each(|v| *v *= k);
+                    std::sync::Arc::make_mut(&mut self.px)[py * self.w + px]
+                        .iter_mut()
+                        .for_each(|v| *v *= k);
                 }
             }
         }
@@ -230,14 +554,24 @@ impl Canvas {
                     continue;
                 }
                 let cnt = ((sx1 - sx0) * (sy1 - sy0)) as f32;
-                let mut col = Rgba(acc[0] / acc[3], acc[1] / acc[3], acc[2] / acc[3], acc[3] / cnt);
+                let mut col = Rgba(
+                    acc[0] / acc[3],
+                    acc[1] / acc[3],
+                    acc[2] / acc[3],
+                    acc[3] / cnt,
+                );
                 if dim {
                     let l = (0.3 * col.0 + 0.59 * col.1 + 0.11 * col.2) * 0.42;
                     col = Rgba(l, l, l * 1.05, col.3);
                 }
                 let (px, py) = (x0 + tx as f32 + 0.5, y0 + ty as f32 + 0.5);
                 let k = (0.5 - rrect_sd(px, py, x0, y0, n as f32, n as f32, r)).clamp(0.0, 1.0);
-                if k > 0.0 && px >= 0.0 && py >= 0.0 && (px as usize) < self.w && (py as usize) < self.h {
+                if k > 0.0
+                    && px >= 0.0
+                    && py >= 0.0
+                    && (px as usize) < self.w
+                    && (py as usize) < self.h
+                {
                     self.over(px as usize, py as usize, col, k);
                 }
             }
@@ -246,7 +580,18 @@ impl Canvas {
 
     /// One line of text in the box (x, y, w, h), vertically centred, cut with an ellipsis.
     #[allow(clippy::too_many_arguments)]
-    pub fn text(&mut self, s: &str, x: f32, y: f32, w: f32, h: f32, px: f32, weight: u16, c: Rgba, align: Align) -> f32 {
+    pub fn text(
+        &mut self,
+        s: &str,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        px: f32,
+        weight: u16,
+        c: Rgba,
+        align: Align,
+    ) -> f32 {
         if s.is_empty() || w <= 0.0 {
             return 0.0;
         }
@@ -274,9 +619,25 @@ impl Canvas {
 
     /// Premultiplied BGRA, as `UpdateLayeredWindow` takes it.
     pub fn bgra(&self) -> Vec<u32> {
+        if self.entrance.is_some() || self.rows.is_some() {
+            return (0..self.w * self.h)
+                .map(|i| {
+                    let p = self.output_pixel(i % self.w, i / self.w);
+                    let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+                    q(p[3]) << 24 | q(p[0]) << 16 | q(p[1]) << 8 | q(p[2])
+                })
+                .collect();
+        }
+        let mut patches = self.patches.iter().peekable();
         self.px
             .iter()
-            .map(|p| {
+            .enumerate()
+            .map(|(i, base)| {
+                let p = if patches.peek().is_some_and(|p| p.0 == i) {
+                    &patches.next().unwrap().1
+                } else {
+                    base
+                };
                 let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
                 q(p[3]) << 24 | q(p[0]) << 16 | q(p[1]) << 8 | q(p[2])
             })
@@ -286,40 +647,53 @@ impl Canvas {
     /// Straight RGBA bytes, for saving a preview.
     pub fn rgba(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.w * self.h * 4);
-        for p in &self.px {
+        if self.entrance.is_some() || self.rows.is_some() {
+            for i in 0..self.w * self.h {
+                let p = self.output_pixel(i % self.w, i / self.w);
+                let un = |v: f32| {
+                    if p[3] > 0.0 {
+                        (v / p[3]).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    }
+                };
+                out.extend_from_slice(&[
+                    (un(p[0]) * 255.0) as u8,
+                    (un(p[1]) * 255.0) as u8,
+                    (un(p[2]) * 255.0) as u8,
+                    (p[3] * 255.0) as u8,
+                ]);
+            }
+            return out;
+        }
+        let mut patches = self.patches.iter().peekable();
+        for (i, base) in self.px.iter().enumerate() {
+            let p = if patches.peek().is_some_and(|p| p.0 == i) {
+                &patches.next().unwrap().1
+            } else {
+                base
+            };
             let a = p[3];
-            let un = |v: f32| if a > 0.0 { (v / a).clamp(0.0, 1.0) } else { 0.0 };
-            out.extend_from_slice(&[(un(p[0]) * 255.0) as u8, (un(p[1]) * 255.0) as u8, (un(p[2]) * 255.0) as u8, (a * 255.0) as u8]);
+            let un = |v: f32| {
+                if a > 0.0 {
+                    (v / a).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                }
+            };
+            out.extend_from_slice(&[
+                (un(p[0]) * 255.0) as u8,
+                (un(p[1]) * 255.0) as u8,
+                (un(p[2]) * 255.0) as u8,
+                (a * 255.0) as u8,
+            ]);
         }
         out
     }
 
     pub fn alpha_at(&self, x: usize, y: usize) -> f32 {
-        self.px[y * self.w + x][3]
+        self.output_pixel(x, y)[3]
     }
-}
-
-fn box_blur(src: &[f32], w: usize, h: usize, r: usize, horizontal: bool) -> Vec<f32> {
-    let mut out = vec![0.0; src.len()];
-    let (outer, inner) = if horizontal { (h, w) } else { (w, h) };
-    let idx = |o: usize, i: usize| if horizontal { o * w + i } else { i * w + o };
-    let win = (2 * r + 1) as f32;
-    for o in 0..outer {
-        let mut sum = 0.0;
-        for i in 0..=r.min(inner - 1) {
-            sum += src[idx(o, i)];
-        }
-        for i in 0..inner {
-            out[idx(o, i)] = sum / win;
-            if i + r + 1 < inner {
-                sum += src[idx(o, i + r + 1)];
-            }
-            if i >= r {
-                sum -= src[idx(o, i - r)];
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -346,6 +720,18 @@ mod tests {
         assert_eq!(p >> 24, 128);
         assert_eq!((p >> 16) & 255, 128);
         assert_eq!(&c.rgba()[..4], &[255, 0, 0, 127]);
+    }
+
+    #[test]
+    fn cached_reflection_does_not_change_the_source() {
+        let mut original = Canvas::new(100, 12);
+        original.rrect(0.0, 0.0, 100.0, 12.0, 0.0, Rgba::hex(0x182034));
+        let before = original.bgra();
+        let mut frame = original.clone();
+        frame.sheen(0.0, 0.0, 100.0, 12.0, 0.0, 0.5, 0.2);
+        assert_eq!(original.bgra(), before);
+        assert_ne!(frame.bgra(), before);
+        assert_eq!(frame.rgba().len(), 100 * 12 * 4);
     }
 
     #[test]
