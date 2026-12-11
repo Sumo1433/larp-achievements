@@ -123,7 +123,13 @@
 
 | Порт | Проверенная версия | Папка модов |
 |---|---|---|
-| larp | 1.3.0 | `Larp\mods` или `mods` рядом с `larp.exe` |
+| larp | 1.3.0, 1.3.1 | `Larp\mods` или `mods` рядом с `larp.exe` |
+| Vodka | 0.5.5 | `mods` рядом с `vodka.exe` |
+| MiniXS | 2.1.2 | `mods` рядом с `MiniXS.exe` |
+| larp-amd | 4.6.1 | `bin\mods`, рядом с `larp.exe` |
+| victory-bogdy | 2.0.0 | `mods` рядом с `victory-amd.exe` |
+
+На каждом из них мод загружается и слышит игру. Полностью, со списком, плашками и настройками, мод проверен в игре на larp 1.3.0.
 
 Список пополняется по мере проверки других портов. Если вашего порта нет, а мод на нём работает или не работает, откройте [issue](https://github.com/Sumo1433/SumoNoir-Achievements/issues) и приложите `achievements.log`.
 

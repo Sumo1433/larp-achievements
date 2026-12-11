@@ -123,7 +123,13 @@ The mod needs a port that loads DLLs from a `mods` folder and runs the game's ow
 
 | Port | Version checked | Mods folder |
 |---|---|---|
-| larp | 1.3.0 | `Larp\mods`, or `mods` beside `larp.exe` |
+| larp | 1.3.0, 1.3.1 | `Larp\mods`, or `mods` beside `larp.exe` |
+| Vodka | 0.5.5 | `mods` beside `vodka.exe` |
+| MiniXS | 2.1.2 | `mods` beside `MiniXS.exe` |
+| larp-amd | 4.6.1 | `bin\mods`, beside `larp.exe` |
+| victory-bogdy | 2.0.0 | `mods` beside `victory-amd.exe` |
+
+On each of these the mod loads and hears the game. Full play, with the list, notifications and settings, was checked on larp 1.3.0.
 
 This list grows as more ports are checked. If yours is missing and it works, or does not, open an [issue](https://github.com/Sumo1433/SumoNoir-Achievements/issues) with your `achievements.log`.
 
