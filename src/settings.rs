@@ -1,5 +1,5 @@
 //! The settings page: its rows, and what left and right do to each.
-use crate::config::{key_code, key_name, Config, Place, Theme};
+use crate::config::{key_code, key_name, pad_name, Config, Place, Theme};
 use crate::i18n::{self, Lang};
 use crate::skin::{Row, SettingsView};
 
@@ -14,18 +14,20 @@ pub enum Item {
     Volume,
     Hidden,
     Key,
+    Pad,
     Reset,
     Restore,
 }
 
-pub const ITEMS: [Item; 11] =
-    [Item::Theme, Item::Language, Item::Place, Item::Time, Item::Size, Item::Sound, Item::Volume, Item::Hidden, Item::Key, Item::Reset, Item::Restore];
+pub const ITEMS: [Item; 12] =
+    [Item::Theme, Item::Language, Item::Place, Item::Time, Item::Size, Item::Sound, Item::Volume, Item::Hidden, Item::Key, Item::Pad, Item::Reset, Item::Restore];
 
 /// Keys the list can take: larp has F6 to F10.
 const KEYS: [&str; 7] = ["F1", "F2", "F3", "F4", "F5", "F11", "F12"];
 
 /// The page for `cfg`, its words in `lang`.
-pub fn view(cfg: &Config, lang: Lang, sel: usize, note: &str) -> SettingsView {
+/// `ps`: name pad buttons the PlayStation way.
+pub fn view(cfg: &Config, lang: Lang, sel: usize, note: &str, ps: bool) -> SettingsView {
     let w = i18n::settings_words(lang);
     let theme = match cfg.theme {
         Theme::Own => w.theme_own,
@@ -50,6 +52,7 @@ pub fn view(cfg: &Config, lang: Lang, sel: usize, note: &str) -> SettingsView {
                 Item::Volume => (w.volume, format!("{}%", cfg.volume), false),
                 Item::Hidden => (w.hidden, (if cfg.reveal_hidden { w.on } else { w.off }).to_string(), false),
                 Item::Key => (w.key, key_name(cfg.key), false),
+                Item::Pad => (w.pad, pad_name(cfg.pad, ps), false),
                 Item::Reset => (w.reset, w.reset_do.to_string(), true),
                 Item::Restore => (w.restore, w.restore_do.to_string(), true),
             };
@@ -89,7 +92,7 @@ pub fn change(cfg: &mut Config, item: Item, dir: i32) -> bool {
             cfg.key = key_code(step(&KEYS, cur, dir)).unwrap_or(cfg.key);
             // a combination steps on from the default key
         }
-        Item::Reset | Item::Restore => {}
+        Item::Pad | Item::Reset | Item::Restore => {}
     }
     *cfg != before
 }
@@ -113,7 +116,7 @@ mod tests {
         assert!(!change(&mut c, Item::Size, 1));
         assert!(change(&mut c, Item::Size, -1) && (c.scale - 1.9).abs() < 1e-6);
         assert!(!change(&mut c, Item::Reset, 1));
-        let v = view(&c, Lang::Ru, 99, "");
+        let v = view(&c, Lang::Ru, 99, "", false);
         assert_eq!((v.rows.len(), v.sel), (ITEMS.len(), ITEMS.len() - 1));
         assert_eq!(v.rows[0].value, "PlayStation");
     }

@@ -110,7 +110,7 @@ fn main() {
         reveal_hidden: false,
         key: "F11".into(),
         device,
-        settings: achievements::settings::view(&Config::default(), lang, 2, ""),
+        settings: achievements::settings::view(&Config::default(), lang, 2, "", false),
         hundred: ui::HundredView {
             percent: Some(56.43),
             save: "Autosave".into(),
