@@ -1,127 +1,219 @@
-<p align="center"><img src="docs/logo.png" width="96" alt=""></p>
+<div align="center">
+  <img src="docs/banner.png" width="100%" alt="Achievements for larp">
+  <h1>Achievements for larp</h1>
+  <p>Unlock notifications, achievement progress and the game's completion checklist, in the game.</p>
+  <p>
+    <img src="https://img.shields.io/badge/version-3_in_development-b88cf0" alt="Version 3 in development">
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e8bc62" alt="MIT"></a>
+    <img src="https://img.shields.io/badge/platform-Windows-648ed6" alt="Windows">
+  </p>
+  <p><a href="README.md">Русский</a> · <a href="https://github.com/Sumo1433/larp-achievements/releases">Download</a> · <a href="https://github.com/larpcity/larp">larp</a></p>
+</div>
 
-# Achievements for larp
+A Windows mod by **SumoNoir** for [larp](https://github.com/larpcity/larp). The DLL draws its interface over the game window. A new achievement brings up a notification with sound. Press **F11** to see earned achievements, dates and available progress for the rest.
 
-[Русский](README.md)
+This README describes the version 3 branch. Releases may still contain an earlier version.
 
-A mod for [larp](https://github.com/larpcity/larp) that shows the game's achievements. When the game awards one, a toast with a chime appears at the bottom of the screen. F11 opens a list: what you have and when you got it, and how far along the rest are.
+## Contents
 
-![Toast](docs/toast.en.png)
+- [Three themes](#three-themes)
+- [100% completion](#100-completion)
+- [Installation and icons](#installation-and-icons)
+- [Controls](#controls)
+- [Settings](#settings)
+- [Data and backups](#data-and-backups)
+- [Troubleshooting](#troubleshooting)
+- [Custom packs and translations](#custom-packs-and-translations)
+- [Building](#building)
+- [Credits and license](#credits-and-license)
 
-![List](docs/list.en.png)
+## Three themes
 
-## Install
+Each theme has its own notification, list and sound. The interface opens smoothly, tab changes are animated and a slow, soft reflection passes across the accents.
 
-1. Download `Achievements.zip` from [Releases](https://github.com/Sumo1433/larp-achievements/releases).
-2. Open `Larp\mods` (larp's launchers create it). `mods` beside `larp.exe` works too; if there is no such folder, create it.
+| Theme | Appearance | Default notification position |
+|---|---|---|
+| Original | Night violet, gold, a star medal, two columns | Bottom centre |
+| Xbox style | Graphite, green, G scores, underlined pivots, two columns | Bottom centre, unfolds from a circle |
+| PlayStation style | Midnight blue, white, one long list, metal trophies | Top right, slides in from the side |
+
+### Original
+
+![Original theme: real list and notification renders](docs/own-showcase.en.png)
+
+<details><summary>See the animation</summary>
+
+![Original opening, tabs, settings and notification, APNG](docs/own-motion.en.png)
+
+</details>
+
+### Xbox style
+
+![Xbox style: real list and notification renders](docs/xbox-showcase.en.png)
+
+<details><summary>See the animation</summary>
+
+![Xbox style animation, APNG](docs/xbox-motion.en.png)
+
+</details>
+
+### PlayStation style
+
+![PlayStation style: real list and notification renders](docs/playstation-showcase.en.png)
+
+<details><summary>See the animation</summary>
+
+![PlayStation style animation, APNG](docs/playstation-motion.en.png)
+
+</details>
+
+These are the mod's own designs inspired by console interfaces. Platform logos and proprietary fonts are not used. Trophy tiers are assigned by the mod from achievement scores: bronze, silver from 20 G and gold from 40 G.
+
+The showcases use real interface renders with example progress data. The background is an illustration.
+
+## 100% completion
+
+![The completion tab](docs/hundred.en.png)
+
+The large percentage comes from the **game's latest save**. It measures game completion, separately from the earned achievement count in the header.
+
+All 35 items fit in three group cards: Story & Tasks, Exploration & Activities, and Discovery. Each group shows its share of the total 100%. Completed items have a check mark.
+
+| Display | Meaning |
+|---|---|
+| `41 / 100` | A readable counter and its target |
+| `50+ / 70` | At least 50; the source stopped counting before the checklist target |
+| `? / 100` | The mod cannot read this counter yet |
+| `?` in place of the overall percentage | No suitable save was found |
+
+Available counters also appear on locked achievements, including stunts, races and WAiNK spots. Other achievements show the percentage reported by the game. Checklist requirements and weights come from [GTABase](https://www.gtabase.com/articles/gta-6/gta-6-100-completion-guide-interactive-checklist).
+
+## Installation and icons
+
+1. Download `Achievements.zip` for the version you want from [Releases](https://github.com/Sumo1433/larp-achievements/releases).
+2. Open `Larp\mods`, created by the larp batch files. A `mods` folder beside `larp.exe` also works; create it if needed.
 3. Copy everything from the archive's `mods` folder into it:
 
-   ```
+   ```text
    mods\
      Achievements.dll
      get-icons.bat
-     achievements\     names in Russian, English, German, French and Chinese
+     achievements\
    ```
 
 4. Start the game and load a save.
 
-Progress you made before installing is picked up when the game sends it after a save loads, without toasts. Updating from 1.0 moves its progress over.
+The game reports earlier progress after loading a save; the mod accepts it quietly. Data migration from version 1.0 is supported. Without the `achievements` pack, the mod uses simple built-in names.
 
-The mod also works without the `achievements` folder and then shows its own plain names, such as "Chapter 2 Done: finish chapter 2 of the story".
+**Icons are optional.** Run `get-icons.bat` from `mods` to download them from [larp-achievements-icons](https://github.com/Sumo1433/larp-achievements-icons) to `mods\achievements\icons`. Without them, the selected theme draws the mod's medal or a trophy.
 
-To remove the mod, take `Achievements.dll`, the `achievements` folder and `get-icons.bat` out of `mods`.
-
-### Icons (optional)
-
-The achievement icons are Rockstar Games artwork, so they are not part of the mod. To see them, run `get-icons.bat` from the `mods` folder. It downloads the icons from the separate [larp-achievements-icons](https://github.com/Sumo1433/larp-achievements-icons) repository into `mods\achievements\icons`. Without icons the mod shows its emblem in their place.
+To uninstall, remove `Achievements.dll`, the `achievements` folder and `get-icons.bat` from `mods`. Settings and progress remain in the data folder, which you can remove separately.
 
 ## Controls
 
-| | Keyboard | Gamepad |
-|---|---|---|
-| Open or close the list | F11 | LB + RB + D-pad down |
-| Turn pages | PgUp, PgDn | D-pad left, right |
-| All, unlocked, locked | Tab | LB + RB + D-pad up |
+While the list is open, button presses are blocked from reaching the game. Footer hints follow the last device used: keyboard, Xbox or PlayStation.
 
-larp uses F6 to F10, so the default is F11. You can change the key in `config.ini`.
+| Action | Keyboard | Xbox | PlayStation |
+|---|---|---|---|
+| Open list | F11 or your binding | LB + RB + ↓ | L1 + R1 + ↓ |
+| Next / previous tab | Tab / Shift+Tab | RB / LB | R1 / L1 |
+| Change page | PgUp / PgDn | D-pad ← / → | D-pad ← / → |
+| Select setting | ↑ / ↓ | D-pad ↑ / ↓ | D-pad ↑ / ↓ |
+| Change value | ← / → | D-pad ← / → | D-pad ← / → |
+| Perform action, record binding | Enter | A | Cross |
+| Close list | F11, your binding or Esc | B | Circle |
+
+Xbox controllers use XInput. DualSense, DualSense Edge and DualShock 4 are read directly, without Steam or DS4Windows. Controllers can be connected while the mod is running.
+
+### Bind your own key
+
+In Settings, select the list key and press Enter or A (Cross). Press one key or up to three together, such as **Ctrl+Shift+A**. Esc cancels recording. Each part is shown as a separate key in the setting and footer.
+
+Single Esc, Tab, Enter, Backspace, PgUp/PgDn, arrow keys, Ctrl/Shift/Alt and F6–F10 are reserved for the list or larp and cannot be recorded on their own. They can be part of a combination.
+
+```ini
+key = Ctrl+Shift+A
+```
 
 ## Settings
 
-`config.ini` appears in the [data folder](#where-the-data-is) after the first start.
+![In-game settings](docs/settings.en.png)
 
-| Line | Meaning | Default |
+Change the theme, language, notification position, duration, size, sound, volume, hidden achievements and binding in the game. The same tab offers progress reset with a backup and restoration from the latest backup. Changes are saved to `config.ini` in the data folder.
+
+| `config.ini` key | Values | Default |
 |---|---|---|
-| `language` | the mod's language: `auto`, `ru`, `uk`, `en`, `de`, `fr`, `es`, `it`, `pl`, `pt-BR`, `tr`, `zh-CN`, `zh-TW` | `auto` |
-| `hidden` | `hide`: hidden achievements have no name until unlocked; `show`: show everything | `hide` |
-| `sound` | the toast's chime: `on` or `off` | `on` |
-| `scale` | size of the toast and the list, `0.6` to `2.0` | `1.0` |
-| `toast_seconds` | how long the toast stays, `2` to `15` | `5.5` |
-| `key` | the list key, `F1` to `F12` | `F11` |
+| `theme` | `own`, `xbox`, `playstation` | `own` |
+| `language` | `auto`, `ru`, `uk`, `en`, `de`, `fr`, `es`, `it`, `pl`, `pt-BR`, `tr`, `zh-CN`, `zh-TW` | `auto` |
+| `place` | `auto`, `top-left`, `top`, `top-right`, `bottom-left`, `bottom`, `bottom-right` | `auto` |
+| `toast_seconds` | 2 to 15 seconds | `5.5` |
+| `scale` | `0.6` to `2.0` | `1.0` |
+| `sound` | `on`, `off` | `on` |
+| `volume` | 0 to 100 | `80` |
+| `hidden` | `hide`, `show` | `hide` |
+| `key` | One key or up to three joined with `+` | `F11` |
 
-`auto` follows Windows' language, like the game itself. If the mod has no such language, it uses English. To pick one yourself, set for example `language = ru`.
+Language `auto` follows Windows, falling back to English. Position `auto` uses the theme's default location. The hidden achievement switch reveals names before unlocking; they are hidden by default.
 
-## If it doesn't work
+## Data and backups
 
-Open `achievements.log` in the [data folder](#where-the-data-is): `Larp\data\achievements` when the game was started with a larp launcher, `%LOCALAPPDATA%\larp\achievements` when `larp.exe` was run directly. The first lines of the log name the folder.
+| Launch method | Data folder |
+|---|---|
+| Larp batch files with `LARP_DATA_DIR` | `achievements` inside that directory, usually `Larp\data\achievements` |
+| Direct `larp.exe` launch | `%LOCALAPPDATA%\larp\achievements` |
 
-- No file: larp did not load the mod. Check that `Achievements.dll` is directly in `mods`, not in a subfolder, and that larp is not run with `LARP_NO_MODS=1`.
-- `already taken by another mod`: another achievements mod is installed. Keep one of them.
-- `no module imports libHttpClient`: not a game this mod knows.
+The folder contains `progress.txt`, `config.ini`, `achievements.log`, custom `icons\` and `progress.backup-*.txt` files created by resets. Restore loads the latest backup. Reset needs a second press within five seconds and will not proceed if a required backup cannot be made. Loading an old save can bring its progress back quietly.
 
-## Your own pack or translation
+Batch and direct launches can use separate data, just as larp saves do. On the first run in a new folder, the mod can copy progress, settings and custom icons from the previous location; the original files remain in place.
 
-A pack is a plain folder of text files you can edit in Notepad.
+## Troubleshooting
 
-```
+Open `achievements.log` in the data folder. Its first lines identify the chosen folder.
+
+| Problem | Check |
+|---|---|
+| No log file | Put the DLL directly in `mods`. Make sure the launch does not set `LARP_NO_MODS=1` |
+| `no module imports libHttpClient` | The game does not expose the expected import |
+| Medals instead of pictures | Run `get-icons.bat` and check `achievements\icons` |
+| `?` on the completion tab | This counter cannot be read; the symbol does not mean zero progress |
+
+The mod reads progress messages in two imported libHttpClient functions and forwards them unchanged. The mod itself sends no network requests and does not edit game saves. `get-icons.bat` downloads icons separately.
+
+## Custom packs and translations
+
+Edit the pack with a text editor. TSV fields are separated by a tab.
+
+```text
 achievements\
-  list.tsv         id <TAB> 1 if the achievement is hidden, else 0
-  names.en.tsv     id <TAB> name <TAB> description
-  names.de.tsv     the same in another language, for any language
-  icons\5.png      icon of achievement 5: PNG, JPG or WebP
-  pack.ini         name = label in the list's header
+  list.tsv         id <TAB> 1 if hidden, otherwise 0
+  names.ru.tsv     id <TAB> name <TAB> description
+  names.en.tsv     English names; other language tags work too
+  icons\5.png      achievement 5: PNG, JPEG or WebP
+  pack.ini         name = pack label
 ```
 
-Names missing in the mod's language come from English, then Russian. The mod looks for the pack in `mods\achievements\`, then in `pack\` in the data folder. Your own icons go in `icons\` in the data folder and win over the pack's.
+Missing translations fall back to English, then Russian. Packs are searched in `mods\achievements`, then `pack` inside the data folder. Custom images in the data folder's `icons` take priority over pack icons.
 
-## Where the data is
+## Building
 
-The mod keeps its data where larp keeps the saves:
+Install Rust on Windows.
 
-- when `LARP_DATA_DIR` is set (larp's launchers set it), in `achievements` inside it, usually `Larp\data\achievements`;
-- otherwise in `%LOCALAPPDATA%\larp\achievements`, beside `%LOCALAPPDATA%\larp\data`, where larp keeps the saves when `larp.exe` is run directly.
-
-So a launcher start and a direct start keep separate progress, as larp's own saves do. On the first start in a new folder the mod copies progress, settings and your own icons over once from `%LOCALAPPDATA%\larp\achievements` (or the 1.0 folder); the old files stay where they are.
-
-In the folder:
-
-- `progress.txt`: progress, a line per achievement (id, percent, unlock time);
-- `config.ini`: settings;
-- `achievements.log`: the log;
-- `icons\`: your own icons, if any.
-
-## How it works
-
-Under larp the game still sends achievement progress to Xbox Live: the achievement's id and a percent. The mod reads these requests in two libHttpClient functions, found by name in the game's import table, and passes them on unchanged. It writes nothing into the game and sends nothing over the network.
-
-## Build
-
-You need Rust. Build on Windows:
-
-```
+```powershell
 cargo build --release
+cargo test --release
+cargo clippy --release --all-targets
 ```
 
-The result is `target\release\achievements.dll`. Tests: `cargo test`.
+Output: `target\release\achievements.dll`. Render previews without the game:
 
-## History
+```powershell
+cargo run --release --example preview -- docs/preview-en pack/achievements en C:/path/to/icons --animate
+```
 
-- **7 December 2026, version 1.0.** The first achievements mod for larp. Found that the game sends its progress through libHttpClient and repeats it after a save loads. Proposed to the larp developers in [larpcity/larp#2881](https://github.com/larpcity/larp/issues/2881).
-- **December 2026, version 2.0.** Works on any build of the game, content moved to a pack, 12 languages, hidden achievements, a new list. Details in [CHANGELOG.md](CHANGELOG.md).
+The icon folder is optional. `--animate` adds six-second APNGs. Ordinary PNGs, transparent renders in `raw` and `skin::list` timings are produced on every run. [render-assets.ps1](docs/render-assets.ps1) composes the banners and showcases.
 
-Author: **SumoNoir** ([Sumo1433](https://github.com/Sumo1433)).
+## Credits and license
 
-## License
+Author: **SumoNoir** ([Sumo1433](https://github.com/Sumo1433)). Thanks to the larp developers and [GTABase](https://www.gtabase.com/articles/gta-6/gta-6-100-completion-guide-interactive-checklist) for the game's checklist data. Pack text sources: [CREDITS.txt](pack/achievements/CREDITS.txt). Earlier version history: [CHANGELOG.md](CHANGELOG.md).
 
-The mod's code, logo, design and sound: MIT, © 2026 SumoNoir.
-
-The built-in achievement names and descriptions were written for the mod. Names of missions, characters, places and apps mentioned in them belong to the game's owners. The names in the `pack/achievements` folder come from public achievement lists, sources in its `CREDITS.txt`; the names themselves belong to the game's owners. Icons are distributed separately. The mod is unofficial and not affiliated with Rockstar Games or Take-Two.
+Mod code, medal, design and sound: [MIT](LICENSE), © 2026 SumoNoir. Game names, characters, locations and separately downloaded icons belong to their respective rights holders. This unofficial mod is not affiliated with Rockstar Games, Take-Two, Microsoft or Sony.
