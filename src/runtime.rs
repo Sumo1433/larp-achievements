@@ -340,6 +340,8 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
     let mut note = String::new();
     let mut armed: Option<(settings::Item, Instant)> = None;
     let mut list_open = false;
+    // after closing, the game keeps seeing nothing until the closing press is let go
+    let mut release_guard = false;
     let mut dirty = false;
     // toggle, close, PgUp, PgDn, Tab, left, up, right, down, Enter, Shift
     const VKS: [i32; 11] = [0, 0x1B, 0x21, 0x22, 0x09, 0x25, 0x26, 0x27, 0x28, 0x0D, 0x10];
@@ -403,6 +405,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         let mut toggled = false;
         if pressed(0) || combo || (list_open && (pressed(1) || down(input::B))) {
             list_open = !list_open;
+            release_guard = !list_open;
             toggled = true;
             armed = None;
             note.clear();
@@ -520,7 +523,8 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         prev_keys = keys;
         (prev_xbox, prev_ps) = (xbox, ps);
 
-        crate::block::set(list_open && focused);
+        release_guard &= b != 0 || keys.iter().any(|k| *k);
+        crate::block::set((list_open || release_guard) && focused);
 
         // list
         match (list_open && focused, rect) {
