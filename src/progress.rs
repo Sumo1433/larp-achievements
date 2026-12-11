@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! Achievement progress: what the game reported, kept per id, and the files it lives in.
 //!
 //! The game reports progress itself, in the body of each `progressUpdate` request it sends to

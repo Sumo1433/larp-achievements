@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! The settings page: its rows, and what left and right do to each.
 use crate::config::{key_code, key_name, pad_name, Config, Place, Theme};
 use crate::i18n::{self, Lang};

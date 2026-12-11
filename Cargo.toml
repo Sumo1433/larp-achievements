@@ -1,10 +1,10 @@
 [package]
 name = "achievements"
-version = "2.1.0"
+version = "3.0.0"
 edition = "2021"
 authors = ["SumoNoir (Sumo1433)"]
 license = "MIT"
-description = "Achievements for larp: unlock toasts and a progress list, drawn over the game"
+description = "SumoNoir Achievements: unlock notifications, a progress list and the 100% checklist, drawn over the game"
 repository = "https://github.com/Sumo1433/larp-achievements"
 
 [lib]

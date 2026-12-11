@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! A small software canvas: antialiased shapes, gradients, soft shadows, images and text,
 //! composited with straight "over". The result goes to a layered window as premultiplied BGRA.
 #![allow(clippy::too_many_arguments)]

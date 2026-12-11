@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! Plain names the mod shows until a content pack is installed. The names are the mod's own;
 //! the descriptions say in plain words what to do, naming missions, people and places only
 //! as references, the way a guide would. No achievement titles or art from the game.

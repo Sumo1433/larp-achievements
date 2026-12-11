@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! What the 100% tab shows: the game's completion, read from the open header of its newest
 //! story save (no decryption: the header is plain), and counters from the achievements.
 //!

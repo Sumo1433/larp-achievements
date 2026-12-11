@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! The theme in the spirit of the PlayStation 5: deep night-blue, white type, a small dark card
 //! in the top right corner, one long list of rows with a cup of its tier (bronze, silver,
 //! gold) on each. The tiers are the mod's own, from the gamerscore. Drawn by the mod: no logos

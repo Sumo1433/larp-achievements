@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! The mod's own words in each language, and which language to use.
 //!
 //! The language is `language` in the mod's `config.ini`, or with `auto` the system's display

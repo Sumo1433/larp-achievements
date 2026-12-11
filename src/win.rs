@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! The few Win32 calls the mod needs (no dependencies).
 #![allow(non_snake_case, clippy::upper_case_acronyms)]
 use std::ffi::c_void;

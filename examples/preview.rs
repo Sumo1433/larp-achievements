@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! Draws the toast and the list to PNG files, to look at the design without the game.
 //!
 //! `cargo run --release --example preview -- <out folder> [pack folder] [language]`

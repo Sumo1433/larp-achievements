@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! Text as a coverage mask. On Windows, GDI draws it with the system's UI font (font linking
 //! covers Chinese); elsewhere (tests and previews) fontdue does, with a font from the system.
 

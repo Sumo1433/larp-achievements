@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! What every theme shares: its colours, the button glyphs and hints in the footer, and the
 //! settings page. Each theme draws its own toast, header, tabs and achievement cards.
 use crate::config::Theme;

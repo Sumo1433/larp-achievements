@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! Tries the mod on Windows without the game: a stand-in game window, then reports fed in as
 //! the game would send them. Set ACH_DIR to a scratch folder first.
 //!

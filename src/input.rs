@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! Gamepads: Xbox ones through XInput, DualSense, DualSense Edge and DualShock 4 read straight
 //! from their HID reports, so they work without Steam or DS4Windows. Both come out as XInput
 //! button bits, so the list reacts the same to either.

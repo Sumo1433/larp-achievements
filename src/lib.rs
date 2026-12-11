@@ -1,4 +1,5 @@
-//! Achievements for larp: shows the game's achievements, which the game itself reports, as
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
+//! SumoNoir Achievements: shows the game's achievements, which the game itself reports, as
 //! unlock toasts and a progress list over the game window.
 pub mod builtin;
 pub mod config;

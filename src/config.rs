@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! `config.ini` in the data folder. Written with the defaults on first start, so the player
 //! sees what can be changed, and again whenever a setting changes in the game.
 

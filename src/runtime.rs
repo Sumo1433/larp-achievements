@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! In the game: paths, settings, the hook, larp's own record, and the windows over the game.
 use crate::config::{self, Config, Theme};
 use crate::settings;

@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! Just enough of the PE format to find a module's import slots and a DLL's exports by name.
 //!
 //! The same code reads a file on disk and a module mapped in memory: the caller hands over a

@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! Decoding icon files. In the game, Windows Imaging Component reads PNG, JPEG, WebP and BMP;
 //! off Windows (previews) PNG is read with the png crate.
 use crate::gfx::Image;

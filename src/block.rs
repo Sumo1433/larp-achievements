@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! While the list is open, the game sees no keys and an idle pad, so browsing the list does not
 //! also drive the game. The port reads input through `XInputGetState` and `GetAsyncKeyState`;
 //! those two pass through the mod in every module that imports them by name (the mod's own reads

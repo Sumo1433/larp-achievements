@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! What the player sees: the unlock toast and the achievements list, drawn onto a canvas.
 //! Everything here is plain drawing, so it renders the same in the game and in previews.
 use crate::gfx::{Align, Canvas, Image, Paint, Rgba};

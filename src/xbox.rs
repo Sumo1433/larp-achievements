@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! The theme in the spirit of the Xbox console: flat graphite, green for what is earned, the
 //! gamerscore, a toast that pops a circle and unfolds into a pill, pivots for tabs.
 //! Drawn by the mod: no logos or art of the platform.

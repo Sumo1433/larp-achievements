@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! The content pack: names, descriptions, which achievements are hidden, and icons.
 //!
 //! The mod itself ships no game content. Everything that belongs to the game lives in a

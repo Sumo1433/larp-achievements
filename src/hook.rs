@@ -1,3 +1,4 @@
+// SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
 //! Reading what the game reports: the two libHttpClient calls that set a request's body pass
 //! through the mod on their way to libHttpClient, unchanged.
 //!
