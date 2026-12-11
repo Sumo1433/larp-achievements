@@ -1,5 +1,7 @@
 //! In the game: paths, settings, the hook, larp's own record, and the windows over the game.
-use crate::config::{self, Config};
+use crate::config::{self, Config, Theme};
+use crate::settings;
+use crate::skin;
 use crate::gfx::{Canvas, Image};
 use crate::i18n::{self, Lang};
 use crate::input::{self, Device, Pads, DOWN, LB, LEFT, RB, RIGHT, UP};
@@ -169,10 +171,13 @@ fn new_window(class: &[u16]) -> HANDLE {
     }
 }
 
-/// The mod's own unlock sound: two rising bell-like notes, synthesised, as an in-memory WAV.
-fn chime() -> Vec<u16> {
+/// The unlock sound of `theme` at `volume` (0 to 100), synthesised, as an in-memory WAV:
+/// the mod's own rising bell notes, a soft low two-note pop for the Xbox theme, a bright single
+/// ping for the PlayStation theme.
+fn chime(theme: Theme, volume: u8) -> Vec<u16> {
     let rate = 44100u32;
     let n = (rate as f32 * 1.2) as usize;
+    let gain = volume as f32 / 100.0;
     let mut pcm = Vec::with_capacity(n * 2);
     for i in 0..n {
         let t = i as f32 / rate as f32;
@@ -181,11 +186,30 @@ fn chime() -> Vec<u16> {
                 return 0.0;
             }
             let u = t - start;
-            let env = (u / 0.005).min(1.0) * (-u / 0.32).exp();
             let tau = std::f32::consts::TAU;
-            env * ((tau * f * u).sin() + 0.35 * (tau * 2.0 * f * u).sin() + 0.12 * (tau * 3.01 * f * u).sin())
+            match theme {
+                Theme::Own => {
+                    let env = (u / 0.005).min(1.0) * (-u / 0.32).exp();
+                    env * ((tau * f * u).sin() + 0.35 * (tau * 2.0 * f * u).sin() + 0.12 * (tau * 3.01 * f * u).sin())
+                }
+                // round and short: a sine sliding up a little, with a soft body under it
+                Theme::Xbox => {
+                    let env = (u / 0.008).min(1.0) * (-u / 0.16).exp();
+                    let glide = f * (1.0 + 0.06 * (1.0 - (-u / 0.03).exp()));
+                    env * ((tau * glide * u).sin() + 0.25 * (tau * 0.5 * glide * u).sin())
+                }
+                // glassy and long
+                Theme::PlayStation => {
+                    let env = (u / 0.003).min(1.0) * (-u / 0.5).exp();
+                    env * ((tau * f * u).sin() + 0.22 * (tau * 2.76 * f * u).sin() * (-u / 0.12).exp() + 0.1 * (tau * 5.4 * f * u).sin() * (-u / 0.05).exp())
+                }
+            }
         };
-        let v = 0.2 * (note(0.0, 880.0) + note(0.12, 1318.5) + 0.6 * note(0.24, 1760.0));
+        let v = gain * match theme {
+            Theme::Own => 0.2 * (note(0.0, 880.0) + note(0.12, 1318.5) + 0.6 * note(0.24, 1760.0)),
+            Theme::Xbox => 0.3 * (note(0.0, 466.2) + 0.9 * note(0.085, 698.5)),
+            Theme::PlayStation => 0.22 * (note(0.0, 1567.98) + 0.45 * note(0.06, 2349.3)),
+        };
         pcm.extend_from_slice(&((v.clamp(-1.0, 1.0) * 32000.0) as i16).to_le_bytes());
     }
     let mut w = Vec::new();
@@ -207,7 +231,6 @@ fn chime() -> Vec<u16> {
     w.chunks(2).map(|c| u16::from_le_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect()
 }
 
-const TOAST_IN: f32 = 0.3;
 const TOAST_OUT: f32 = 0.45;
 
 struct Icons {
@@ -225,6 +248,44 @@ impl Icons {
     }
 }
 
+/// A toast on screen: what it shows, when it started, its scale; `px` is the last drawing.
+struct Toast {
+    id: u32,
+    name: String,
+    got: usize,
+    total: usize,
+    t0: Instant,
+    s: f32,
+    px: (Vec<u32>, usize, usize),
+}
+
+/// Where the toast goes in the game's client area `r`: its corner, `w` by `h`.
+fn toast_xy(r: &RECT, w: usize, h: usize, cfg: &Config) -> (i32, i32) {
+    let (col, row) = cfg.place.grid(cfg.theme);
+    let (cw, ch) = (r.right - r.left, r.bottom - r.top);
+    let mx = (cw as f32 * 0.025) as i32;
+    let my = (ch as f32 * if row == 0 { 0.035 } else { 0.06 }) as i32;
+    let x = match col {
+        0 => r.left + mx,
+        1 => r.left + (cw - w as i32) / 2,
+        _ => r.right - w as i32 - mx,
+    };
+    let y = if row == 0 { r.top + my } else { r.bottom - h as i32 - my };
+    (x, y)
+}
+
+/// The newest copy made by a reset, if any.
+fn last_backup(dir: &Path) -> Option<PathBuf> {
+    let mut b: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("progress.backup-") && n.ends_with(".txt")))
+        .collect();
+    b.sort();
+    b.pop()
+}
+
 fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
     let class = wide("LarpAchievements");
     let wc = WNDCLASSW { style: 0, wndproc, cls_extra: 0, wnd_extra: 0, instance: unsafe { GetModuleHandleW(std::ptr::null()) },
@@ -237,39 +298,52 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
 
     // settings
     let cfg_path = dir.join("config.ini");
-    if !cfg_path.exists() {
-        let _ = std::fs::write(&cfg_path, config::to_text(&Config::default()));
-    }
-    let cfg = read_text(&cfg_path).map(|t| config::parse(&t)).unwrap_or_default();
-    let lang = language(&cfg);
+    let mut cfg = read_text(&cfg_path).map(|t| config::parse(&t)).unwrap_or_default();
+    // written back so a file from an older version shows the new settings too
+    let _ = std::fs::write(&cfg_path, config::to_text(&cfg));
+    let mut lang = language(&cfg);
     let pack_dirs: Vec<PathBuf> =
         own_dir().map(|d| vec![d.join("achievements"), dir.join("pack")]).unwrap_or_else(|| vec![dir.join("pack")]);
     let pack_dir = pack::find(&pack_dirs);
-    let pack = pack::load(pack_dir.as_deref(), lang);
+    let mut pack = pack::load(pack_dir.as_deref(), lang);
     log(&format!(
-        "language {}, pack {}",
+        "language {}, theme {}, pack {}",
         lang.tag(),
+        cfg.theme.tag(),
         pack_dir.as_ref().map_or("none".to_string(), |d| format!("{} ({} achievements)", d.display(), pack.ids.len()))
     ));
     let mut icons = Icons { own: dir.join("icons"), cache: HashMap::new() };
 
     // progress
     let path = dir.join("progress.txt");
-    let first_run = !path.exists();
+    let mut first_run = !path.exists();
     let mut progress = read_text(&path).map(|t| Progress::from_text(&t)).unwrap_or_default();
     log(&format!("{} unlocked so far{}", progress.unlocked_among(&[]), if first_run { " (first run: importing quietly)" } else { "" }));
     let mut quiet_until: Option<Instant> = None;
-    let sound = chime();
+    let mut sound = chime(cfg.theme, cfg.volume);
 
     let mut pads = Pads::start();
     let mut game: HANDLE = std::ptr::null_mut();
     let mut last_find = Instant::now() - Duration::from_secs(10);
-    let mut queue: VecDeque<u32> = VecDeque::new();
-    let mut toast: Option<(Vec<u32>, usize, usize, Instant, f32)> = None;
-    let mut st = ListState { filter: Filter::All, page: 0, reveal_hidden: cfg.reveal_hidden, key: crate::config::key_name(cfg.key), device: Device::Keys };
+    // achievements waiting for their toast; `None` is a sample shown after a setting changed
+    let mut queue: VecDeque<Option<u32>> = VecDeque::new();
+    let mut toast: Option<Toast> = None;
+    let mut st = ListState {
+        filter: Filter::All,
+        page: 0,
+        reveal_hidden: cfg.reveal_hidden,
+        key: config::key_name(cfg.key),
+        device: Device::Keys,
+        settings: Default::default(),
+    };
+    let mut sel = 0usize;
+    let mut note = String::new();
+    let mut armed: Option<(settings::Item, Instant)> = None;
     let mut list_open = false;
     let mut dirty = false;
-    let mut prev_keys = [false; 4];
+    // toggle, close, PgUp, PgDn, Tab, left, up, right, down, Enter, Shift
+    const VKS: [i32; 11] = [0, 0x1B, 0x21, 0x22, 0x09, 0x25, 0x26, 0x27, 0x28, 0x0D, 0x10];
+    let mut prev_keys = [false; 11];
     let (mut prev_xbox, mut prev_ps) = (0u16, 0u16);
 
     loop {
@@ -298,7 +372,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
             if newly {
                 log(&format!("unlocked {id}{}", if quiet { " (import)" } else { "" }));
                 if !quiet {
-                    queue.push_back(id);
+                    queue.push_back(Some(id));
                 }
             }
         }
@@ -312,38 +386,132 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         let rect = client(game);
         let focused = !game.is_null() && unsafe { GetForegroundWindow() } == game;
 
-        // input: the config key (F11; larp has F6-F10) or LB+RB+down toggles (L3+R3 is the game's, LB+RB+View larp's menu);
-        // PgUp/PgDn or d-pad left/right turn pages; Tab or LB+RB+up changes the filter
+        // input: the config key or LB+RB+down opens and closes the list (L3+R3 is the game's,
+        // LB+RB+View larp's menu). While it is open the game sees neither keys nor pad, so plain
+        // buttons work: B / Esc close, LB RB / Tab change the tab, the d-pad and arrows move.
         let key = |vk: i32| unsafe { GetAsyncKeyState(vk) } as u16 & 0x8000 != 0;
-        let keys = [focused && key(cfg.key as i32), focused && key(0x21), focused && key(0x22), focused && key(0x09)];
+        let mut keys = [false; 11];
+        for (i, vk) in VKS.iter().enumerate() {
+            keys[i] = focused && key(if i == 0 { cfg.key as i32 } else { *vk });
+        }
         let pressed = |i: usize| keys[i] && !prev_keys[i];
         let (xbox, ps) = if focused { pads.buttons() } else { (0, 0) };
         let b = xbox | ps;
         let prev_pad = prev_xbox | prev_ps;
         let down = |mask: u16| b & mask == mask && prev_pad & mask != mask;
-        if pressed(0) || down(DOWN | LB | RB) {
+        let combo = down(DOWN | LB | RB);
+        let mut toggled = false;
+        if pressed(0) || combo || (list_open && (pressed(1) || down(input::B))) {
             list_open = !list_open;
+            toggled = true;
+            armed = None;
+            note.clear();
             dirty = true;
         }
-        if list_open {
-            let count = ui::visible(&progress, &pack, st.filter).len();
-            if (pressed(1) || down(LEFT)) && st.page > 0 {
-                st.page -= 1;
-                dirty = true;
-            }
-            if (pressed(2) || down(RIGHT)) && st.page + 1 < ui::pages(count) {
-                st.page += 1;
-                dirty = true;
-            }
-            if pressed(3) || down(UP | LB | RB) {
-                st.filter = st.filter.next();
+        if list_open && !toggled {
+            let lone = |m: u16, other: u16| down(m) && b & other == 0;
+            let tab_dir = if (pressed(4) && keys[10]) || lone(LB, RB) {
+                -1
+            } else if pressed(4) || lone(RB, LB) {
+                1
+            } else {
+                0
+            };
+            if tab_dir != 0 {
+                st.filter = if tab_dir < 0 { st.filter.prev() } else { st.filter.next() };
                 st.page = 0;
+                armed = None;
+                note.clear();
                 dirty = true;
+            }
+            let (left, right) = (pressed(5) || down(LEFT), pressed(7) || down(RIGHT));
+            if st.filter == Filter::Settings {
+                let (up, dn) = (pressed(6) || down(UP), pressed(8) || down(DOWN));
+                let n = settings::ITEMS.len();
+                if up || dn {
+                    sel = if up { (sel + n - 1) % n } else { (sel + 1) % n };
+                    armed = None;
+                    note.clear();
+                    dirty = true;
+                }
+                let item = settings::ITEMS[sel];
+                if (left || right) && settings::change(&mut cfg, item, if left { -1 } else { 1 }) {
+                    let _ = std::fs::write(&cfg_path, config::to_text(&cfg));
+                    log(&format!("setting changed: {item:?}"));
+                    lang = language(&cfg);
+                    if item == settings::Item::Language {
+                        pack = pack::load(pack_dir.as_deref(), lang);
+                    }
+                    sound = chime(cfg.theme, cfg.volume);
+                    st.reveal_hidden = cfg.reveal_hidden;
+                    st.key = config::key_name(cfg.key);
+                    if matches!(item, settings::Item::Theme | settings::Item::Place | settings::Item::Time | settings::Item::Size
+                        | settings::Item::Sound | settings::Item::Volume)
+                    {
+                        // a sample, so the change shows (and sounds) at once
+                        queue.retain(Option::is_some);
+                        queue.push_front(None);
+                        toast = None;
+                    }
+                    dirty = true;
+                }
+                if pressed(9) || down(input::A) {
+                    let w = i18n::settings_words(lang);
+                    match item {
+                        settings::Item::Reset if armed.is_some_and(|(i, t)| i == item && t.elapsed() < Duration::from_secs(5)) => {
+                            let stamp = now();
+                            let copy = dir.join(format!("progress.backup-{stamp}.txt"));
+                            // no copy, no reset
+                            let copied = if path.exists() { std::fs::copy(&path, &copy).map(|_| ()) } else { Ok(()) };
+                            if let Err(e) = copied {
+                                log(&format!("could not copy progress, nothing reset: {e}"));
+                                note = format!("{}: {e}", copy.display());
+                            } else {
+                                progress = Progress::new();
+                                let _ = progress::save(&path, &progress);
+                                // what the game sends next is the save's own progress: taken quietly
+                                first_run = true;
+                                quiet_until = None;
+                                log(&format!("progress reset, copy in {}", copy.display()));
+                                note = w.reset_done.to_string();
+                            }
+                            armed = None;
+                        }
+                        settings::Item::Reset => {
+                            armed = Some((item, Instant::now()));
+                            note = w.reset_ask.to_string();
+                        }
+                        settings::Item::Restore => {
+                            match last_backup(&dir).and_then(|p| read_text(&p).map(|t| (p, t))) {
+                                Some((p, t)) => {
+                                    progress = Progress::from_text(&t);
+                                    let _ = progress::save(&path, &progress);
+                                    log(&format!("progress brought back from {}", p.display()));
+                                    note = w.restore_done.to_string();
+                                }
+                                None => note = w.restore_none.to_string(),
+                            }
+                            armed = None;
+                        }
+                        _ => {}
+                    }
+                    dirty = true;
+                }
+            } else {
+                let count = ui::visible(&progress, &pack, st.filter).len();
+                if (pressed(2) || left) && st.page > 0 {
+                    st.page -= 1;
+                    dirty = true;
+                }
+                if (pressed(3) || right) && st.page + 1 < skin::pages(cfg.theme, count) {
+                    st.page += 1;
+                    dirty = true;
+                }
             }
         }
         // the footer follows the device used last
         let now_on = input::pressed_on(xbox & !prev_xbox, ps & !prev_ps)
-            .or((0..4).any(pressed).then_some(Device::Keys))
+            .or((0..10).any(pressed).then_some(Device::Keys))
             .unwrap_or(st.device);
         if now_on != st.device {
             st.device = now_on;
@@ -358,13 +526,14 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         match (list_open && focused, rect) {
             (true, Some(r)) if dirty => {
                 let chh = (r.bottom - r.top) as f32;
-                let s = ((chh / 1080.0) * cfg.scale).clamp(0.6, 2.0).min(chh * 0.96 / 840.0);
+                let s = ((chh / 1080.0) * cfg.scale).clamp(0.6, 2.0).min(chh * 0.96 / 900.0);
+                st.settings = settings::view(&cfg, lang, sel, &note);
                 // icons first: the drawing borrows them
                 for id in pack.all_ids(progress.items.keys().copied()) {
                     icons.get(&pack, id);
                 }
                 let cache = &icons.cache;
-                let c: Canvas = ui::list(lang, &pack, &progress, &|id| cache.get(&id).and_then(Option::as_ref), &st, s);
+                let c: Canvas = skin::list(cfg.theme, lang, &pack, &progress, &|id| cache.get(&id).and_then(Option::as_ref), &st, s);
                 let x = r.left + (r.right - r.left - c.w as i32) / 2;
                 let y = r.top + (r.bottom - r.top - c.h as i32) / 2;
                 present(list_win, &c.bgra(), c.w, c.h, x, y, 255);
@@ -382,39 +551,58 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
 
         // toast
         if toast.is_none() {
-            if let (Some(id), Some(r)) = (queue.front().copied(), rect) {
+            if let (Some(next), Some(r)) = (queue.front().copied(), rect) {
                 queue.pop_front();
+                let all = pack.all_ids(progress.items.keys().copied());
+                // the sample shows the last achievement unlocked, or the first one
+                let id = next.or_else(|| progress.items.iter().filter(|(_, e)| e.unlocked()).max_by_key(|(_, e)| e.unlocked_at).map(|(id, _)| *id))
+                    .or_else(|| all.first().copied())
+                    .unwrap_or(1);
                 let s = (((r.bottom - r.top) as f32 / 1080.0) * cfg.scale).clamp(0.6, 2.0);
                 let w = i18n::words(lang);
                 let (name, _, _) = ui::label(w, &pack, &progress, id, true);
-                let all = pack.all_ids(progress.items.keys().copied());
                 let got = progress.unlocked_among(&all);
-                let icon = icons.get(&pack, id);
-                let c = ui::toast(w, &name, icon, got, all.len(), s);
-                toast = Some((c.bgra(), c.w, c.h, Instant::now(), s));
-                if cfg.sound {
+                toast = Some(Toast { id, name, got, total: all.len(), t0: Instant::now(), s, px: (Vec::new(), 0, 0) });
+                if cfg.sound && cfg.volume > 0 {
                     unsafe { PlaySoundW(sound.as_ptr(), std::ptr::null_mut(), 0x4 | 0x1 | 0x2) };
                 }
             }
         }
-        if let Some((px, w, h, t0, s)) = &toast {
-            let t = t0.elapsed().as_secs_f32();
+        if let Some(tt) = &mut toast {
+            let t = tt.t0.elapsed().as_secs_f32();
+            let tin = skin::toast_in(cfg.theme);
             let hold = cfg.toast_seconds;
-            let a = if t < TOAST_IN {
-                t / TOAST_IN
-            } else if t < TOAST_IN + hold {
+            // themes that unfold are drawn again while they come in
+            if tt.px.1 == 0 || (cfg.theme == Theme::Xbox && t < tin + 0.05) {
+                let c = skin::toast(cfg.theme, lang, tt.id, &tt.name, icons.get(&pack, tt.id), tt.got, tt.total, tt.s, (t / tin).min(1.0));
+                tt.px = (c.bgra(), c.w, c.h);
+            }
+            let a = if t < tin {
+                if cfg.theme == Theme::Xbox { 1.0 } else { t / tin }
+            } else if t < tin + hold {
                 1.0
             } else {
-                1.0 - (t - TOAST_IN - hold) / TOAST_OUT
+                1.0 - (t - tin - hold) / TOAST_OUT
             };
             match rect {
                 Some(r) if a > 0.0 => {
-                    // ease out while rising in
-                    let e = 1.0 - (1.0 - a.min(1.0)).powi(3);
-                    let rise = ((1.0 - e) * 26.0 * s) as i32;
-                    let x = r.left + (r.right - r.left - *w as i32) / 2;
-                    let y = r.bottom - *h as i32 - ((r.bottom - r.top) as f32 * 0.06) as i32 + rise;
-                    present(toast_win, px, *w, *h, x, y, (a.clamp(0.0, 1.0) * 255.0) as u8);
+                    let (px, w, h) = (&tt.px.0, tt.px.1, tt.px.2);
+                    let (mut x, mut y) = toast_xy(&r, w, h, &cfg);
+                    let e = 1.0 - (1.0 - (t / tin).min(1.0)).powi(3);
+                    match cfg.theme {
+                        // rises in from below (or drops in at the top)
+                        Theme::Own => {
+                            let off = ((1.0 - e) * 26.0 * tt.s) as i32;
+                            y += if cfg.place.grid(cfg.theme).1 == 0 { -off } else { off };
+                        }
+                        // slides in from the side it sits on
+                        Theme::PlayStation => {
+                            let off = ((1.0 - e) * 24.0 * tt.s) as i32;
+                            x += if cfg.place.grid(cfg.theme).0 == 0 { -off } else { off };
+                        }
+                        Theme::Xbox => {}
+                    }
+                    present(toast_win, px, w, h, x, y, (a.clamp(0.0, 1.0) * 255.0) as u8);
                 }
                 _ => {
                     unsafe { ShowWindow(toast_win, 0) };

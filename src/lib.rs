@@ -9,8 +9,12 @@ pub mod input;
 pub mod pack;
 pub mod pe;
 pub mod progress;
+pub mod settings;
+pub mod ps;
+pub mod skin;
 pub mod text;
 pub mod ui;
+pub mod xbox;
 
 #[cfg(windows)]
 pub mod block;

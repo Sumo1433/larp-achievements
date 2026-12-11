@@ -189,6 +189,18 @@ impl Canvas {
         }
     }
 
+    /// Keeps only what lies inside the rounded rectangle (x, y, w, h): for shapes that unfold.
+    pub fn clip_rrect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
+        for py in 0..self.h {
+            for px in 0..self.w {
+                let k = (0.5 - rrect_sd(px as f32 + 0.5, py as f32 + 0.5, x, y, w, h, r)).clamp(0.0, 1.0);
+                if k < 1.0 {
+                    self.px[py * self.w + px].iter_mut().for_each(|v| *v *= k);
+                }
+            }
+        }
+    }
+
     /// `img` scaled into a `size` square with corner radius `r` (area-averaged). `dim` turns
     /// it grey and dark, for what is still locked.
     pub fn image(&mut self, img: &Image, x: f32, y: f32, size: f32, r: f32, dim: bool) {

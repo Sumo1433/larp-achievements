@@ -2,7 +2,8 @@
 //! Everything here is plain drawing, so it renders the same in the game and in previews.
 use crate::gfx::{Align, Canvas, Image, Paint, Rgba};
 use crate::i18n::{self, Lang, Words};
-use crate::input::{self, Device};
+use crate::input::Device;
+use crate::skin::{self, Palette, SettingsView};
 use crate::pack::Pack;
 use crate::progress::Progress;
 
@@ -135,14 +136,19 @@ pub enum Filter {
     All,
     Unlocked,
     Locked,
+    Settings,
 }
 
 impl Filter {
+    pub fn prev(self) -> Filter {
+        self.next().next().next()
+    }
     pub fn next(self) -> Filter {
         match self {
             Filter::All => Filter::Unlocked,
             Filter::Unlocked => Filter::Locked,
-            Filter::Locked => Filter::All,
+            Filter::Locked => Filter::Settings,
+            Filter::Settings => Filter::All,
         }
     }
 }
@@ -159,6 +165,7 @@ pub fn visible(p: &Progress, pack: &Pack, filter: Filter) -> Vec<u32> {
             Filter::All => true,
             Filter::Unlocked => p.get(*id).unlocked(),
             Filter::Locked => !p.get(*id).unlocked(),
+            Filter::Settings => false,
         })
         .collect()
 }
@@ -175,6 +182,7 @@ pub struct ListState {
     pub key: String,
     /// What was pressed last: the footer shows its buttons.
     pub device: Device,
+    pub settings: SettingsView,
 }
 
 /// The name and description shown for `id`, keeping hidden ones secret while locked.
@@ -187,59 +195,27 @@ pub fn label(w: &Words, pack: &Pack, p: &Progress, id: u32, reveal: bool) -> (St
     (name, pack.description(id).unwrap_or("").to_string(), false)
 }
 
-fn keycap(c: &mut Canvas, x: f32, y: f32, label: &str, s: f32) -> f32 {
-    let px = 13.0 * s;
-    let tw = crate::text::width(label, px, 700) + 14.0 * s;
-    c.rrect(x, y, tw, 24.0 * s, 6.0 * s, TRACK);
-    c.rrect_line(x, y, tw, 24.0 * s, 6.0 * s, 1.0 * s, LINE);
-    c.text(label, x, y, tw, 24.0 * s, px, 700, WHITE, Align::Center);
-    tw
-}
+const OWN: Palette = Palette {
+    chip: TRACK,
+    line: LINE,
+    text: WHITE,
+    sub: GREY,
+    dim: DIM,
+    accent: GOLD,
+    on_accent: Rgba::hex(0x1a1720),
+    pick: Rgba(0.96, 0.76, 0.36, 0.10),
+    round: 8.0,
+};
 
-/// A shoulder button (LB, L1), drawn as the pill it is on the pad.
-fn shoulder(c: &mut Canvas, x: f32, y: f32, label: &str, s: f32) -> f32 {
-    let px = 12.0 * s;
-    let tw = crate::text::width(label, px, 700) + 16.0 * s;
-    c.rrect(x, y + 2.0 * s, tw, 20.0 * s, 10.0 * s, TRACK);
-    c.rrect_line(x, y + 2.0 * s, tw, 20.0 * s, 10.0 * s, 1.0 * s, LINE);
-    c.text(label, x, y + 2.0 * s, tw, 20.0 * s, px, 700, WHITE, Align::Center);
-    tw
-}
-
-/// The d-pad with the arms in `lit` (`input::UP`...) bright.
-fn dpad(c: &mut Canvas, x: f32, y: f32, lit: u16, s: f32) -> f32 {
-    let (sz, arm) = (24.0 * s, 8.0 * s);
-    let (cx, cy) = (x + sz / 2.0, y + sz / 2.0);
-    c.rrect(cx - arm / 2.0, y, arm, sz, 2.0 * s, TRACK);
-    c.rrect(x, cy - arm / 2.0, sz, arm, 2.0 * s, TRACK);
-    let reach = sz / 2.0 - arm / 2.0;
-    for (bit, dx, dy) in [(input::UP, 0.0, -1.0), (input::DOWN, 0.0, 1.0), (input::LEFT, -1.0, 0.0), (input::RIGHT, 1.0, 0.0)] {
-        if lit & bit != 0 {
-            let (ax, ay) = (cx + dx * reach, cy + dy * reach);
-            c.rrect(ax - arm / 2.0 + 1.0 * s, ay - arm / 2.0 + 1.0 * s, arm - 2.0 * s, arm - 2.0 * s, 1.5 * s, WHITE);
-        }
-    }
-    sz
-}
-
-/// One footer hint: what to press, then what it does.
-enum Press<'a> {
-    Key(&'a str),
-    Shoulders(&'a str, &'a str),
-    Dpad(u16),
-}
-
-/// The hints for closing, turning pages and changing the filter on `device`.
-fn hints<'a>(device: Device, key: &'a str) -> [Vec<Press<'a>>; 3] {
-    let (l, r) = if device == Device::PlayStation { ("L1", "R1") } else { ("LB", "RB") };
-    match device {
-        Device::Keys => [vec![Press::Key(key)], vec![Press::Key("PgUp"), Press::Key("PgDn")], vec![Press::Key("Tab")]],
-        _ => [
-            vec![Press::Shoulders(l, r), Press::Dpad(input::DOWN)],
-            vec![Press::Dpad(input::LEFT | input::RIGHT)],
-            vec![Press::Shoulders(l, r), Press::Dpad(input::UP)],
-        ],
-    }
+/// The tabs: each filter with its count, then the settings.
+pub fn tabs_of(lang: Lang, total: usize, got: usize) -> [(Filter, &'static str, Option<usize>); 4] {
+    let w = i18n::words(lang);
+    [
+        (Filter::All, w.all, Some(total)),
+        (Filter::Unlocked, w.unlocked, Some(got)),
+        (Filter::Locked, w.locked, Some(total - got)),
+        (Filter::Settings, i18n::settings_words(lang).settings, None),
+    ]
 }
 
 /// The list.
@@ -286,11 +262,11 @@ pub fn list<'a>(lang: Lang, pack: &Pack, p: &Progress, icons: &dyn Fn(u32) -> Op
     c.rrect(hx, ly, bw - pad * 2.0, 2.0 * s, 1.0 * s, Paint::Linear(GOLD.a(0.8), VIOLET.a(0.0), hx, ly, hx + bw - pad * 2.0, ly));
 
     // filter tabs
-    let counts = [(Filter::All, w.all, total), (Filter::Unlocked, w.unlocked, got), (Filter::Locked, w.locked, total - got)];
+    let counts = tabs_of(lang, total, got);
     let mut tx = hx;
     let ty = y0 + head + 6.0 * s;
     for (f, name, n) in counts {
-        let label = format!("{name}  {n}");
+        let label = n.map_or(name.to_string(), |n| format!("{name}  {n}"));
         let tw = crate::text::width(&label, 15.0 * s, 600) + 30.0 * s;
         let on = st.filter == f;
         if on {
@@ -305,7 +281,9 @@ pub fn list<'a>(lang: Lang, pack: &Pack, p: &Progress, icons: &dyn Fn(u32) -> Op
     // cards
     let ids = visible(p, pack, st.filter);
     let gy = y0 + head + tabs;
-    if ids.is_empty() {
+    if st.filter == Filter::Settings {
+        skin::settings_body(&mut c, &OWN, hx, gy, bw - pad * 2.0, (ch + gap) * PER_COLUMN as f32, &st.settings, s);
+    } else if ids.is_empty() {
         c.text(w.empty, x0, gy, bw, (ch + gap) * PER_COLUMN as f32, 20.0 * s, 400, DIM, Align::Center);
     }
     let page = st.page.min(pages(ids.len()) - 1);
@@ -362,25 +340,10 @@ pub fn list<'a>(lang: Lang, pack: &Pack, p: &Progress, icons: &dyn Fn(u32) -> Op
 
     // footer: keys and page
     let fy = y0 + bh - pad - 30.0 * s;
-    let mut kx = hx;
-    for (presses, what) in hints(st.device, &st.key).into_iter().zip([w.hint_close, w.hint_pages, w.hint_filter]) {
-        let y = fy + 3.0 * s;
-        for p in presses {
-            kx += match p {
-                Press::Key(k) => keycap(&mut c, kx, y, k, s),
-                Press::Shoulders(l, r) => {
-                    let a = shoulder(&mut c, kx, y, l, s) + 4.0 * s;
-                    a + shoulder(&mut c, kx + a, y, r, s)
-                }
-                Press::Dpad(lit) => dpad(&mut c, kx, y, lit, s),
-            } + 5.0 * s;
-        }
-        kx += 3.0 * s;
-        let tw = crate::text::width(what, 14.0 * s, 400);
-        c.text(what, kx, fy, tw + 4.0 * s, 30.0 * s, 14.0 * s, 400, GREY, Align::Left);
-        kx += tw + 26.0 * s;
+    skin::footer(&mut c, &OWN, hx, fy + 3.0 * s, st, lang, s);
+    if st.filter != Filter::Settings {
+        c.text(&i18n::fill(w.page, page + 1, pages(ids.len())), x0 + bw - pad - 240.0 * s, fy, 240.0 * s, 30.0 * s, 14.0 * s, 600, GREY, Align::Right);
     }
-    c.text(&i18n::fill(w.page, page + 1, pages(ids.len())), x0 + bw - pad - 240.0 * s, fy, 240.0 * s, 30.0 * s, 14.0 * s, 600, GREY, Align::Right);
     c
 }
 
@@ -417,14 +380,15 @@ mod tests {
         assert_eq!(visible(&p, &pack(), Filter::All), vec![1, 2, 3, 9]);
         assert_eq!(visible(&p, &pack(), Filter::Unlocked), vec![1]);
         assert_eq!(visible(&p, &pack(), Filter::Locked), vec![2, 3, 9]);
-        assert_eq!(Filter::Locked.next(), Filter::All);
+        assert_eq!((Filter::Locked.next(), Filter::Settings.next(), Filter::All.prev()), (Filter::Settings, Filter::All, Filter::Settings));
+        assert!(visible(&p, &pack(), Filter::Settings).is_empty());
         assert_eq!((pages(0), pages(16), pages(17), pages(54)), (1, 1, 2, 4));
     }
 
     #[test]
     fn draws_without_a_pack_or_icons() {
         let p = Progress::new();
-        let st = ListState { filter: Filter::All, page: 3, reveal_hidden: false, key: "F11".into(), device: Device::Keys };
+        let st = ListState { filter: Filter::All, page: 3, reveal_hidden: false, key: "F11".into(), device: Device::Keys, settings: SettingsView::default() };
         let c = list(Lang::En, &Pack::default(), &p, &|_| None, &st, 0.6);
         assert!(c.w > 600 && c.h > 400);
         let t = toast(i18n::words(Lang::En), "Name", None, 0, 0, 1.0);

@@ -9,6 +9,8 @@ fn main() {
     use achievements::i18n::{self, Lang};
     use achievements::progress::Progress;
     use achievements::input::Device;
+    use achievements::config::{Config, Theme};
+    use achievements::skin;
     use achievements::ui::{self, Filter, ListState};
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
@@ -72,15 +74,38 @@ fn main() {
     save(&ui::toast(w, &name, icon(20), got, all.len(), 1.0), "toast.png");
     let (name, _, _) = ui::label(w, &pack, &p, 999, true);
     save(&ui::toast(w, &name, None, got, all.len(), 1.0), "toast-no-icon.png");
+    let state = |filter, page, device| ListState {
+        filter,
+        page,
+        reveal_hidden: false,
+        key: "F11".into(),
+        device,
+        settings: achievements::settings::view(&Config::default(), lang, 2, ""),
+    };
     for (file, filter, page) in [("list.png", Filter::All, 0), ("list-page3.png", Filter::All, 2), ("list-unlocked.png", Filter::Unlocked, 0)] {
-        let st = ListState { filter, page, reveal_hidden: false, key: "F11".into(), device: Device::Keys };
-        save(&ui::list(lang, &pack, &p, &icon, &st, 1.0), file);
+        save(&ui::list(lang, &pack, &p, &icon, &state(filter, page, Device::Keys), 1.0), file);
     }
     for (file, device) in [("list-pad.png", Device::Xbox), ("list-ps.png", Device::PlayStation)] {
-        let st = ListState { filter: Filter::All, page: 0, reveal_hidden: false, key: "F11".into(), device };
-        save(&ui::list(lang, &pack, &p, &icon, &st, 1.0), file);
+        save(&ui::list(lang, &pack, &p, &icon, &state(Filter::All, 0, device), 1.0), file);
     }
-    let st = ListState { filter: Filter::All, page: 0, reveal_hidden: false, key: "F11".into(), device: Device::Keys };
+    // every theme: toast (the Xbox one also half unfolded), list, settings
+    for theme in Theme::ALL {
+        let t = theme.tag();
+        let (name, _, _) = ui::label(w, &pack, &p, 20, true);
+        save(&skin::toast(theme, lang, 20, &name, icon(20), got, all.len(), 1.0, 1.0), &format!("{t}-toast.png"));
+        save(&skin::toast(theme, lang, 20, &name, None, got, all.len(), 1.0, 1.0), &format!("{t}-toast-no-icon.png"));
+        if theme == Theme::Xbox {
+            for k in [0.2, 0.5] {
+                save(&skin::toast(theme, lang, 20, &name, icon(20), got, all.len(), 1.0, k), &format!("{t}-toast-{k}.png"));
+            }
+        }
+        let device = if theme == Theme::PlayStation { Device::PlayStation } else { Device::Xbox };
+        save(&skin::list(theme, lang, &pack, &p, &icon, &state(Filter::All, 0, device), 1.0), &format!("{t}-list.png"));
+        let mut st = state(Filter::Settings, 0, Device::Keys);
+        st.settings.note = achievements::i18n::settings_words(lang).reset_ask.into();
+        save(&skin::list(theme, lang, &pack, &p, &icon, &st, 1.0), &format!("{t}-settings.png"));
+    }
+    let st = state(Filter::All, 0, Device::Keys);
     save(&ui::list(lang, &achievements::pack::load(None, lang), &p, &|_| None, &st, 1.0), "list-no-pack.png");
 
     // the emblem alone, on transparency
