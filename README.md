@@ -18,14 +18,14 @@ A Windows mod by **SumoNoir** for the PC ports of GTA VI that load mods from a `
 |---|---|
 | **1.0** | The idea: Xbox-style unlock notifications and a progress list, with the achievement icons built into the DLL. |
 | **2.0 and 2.1** | Playing it safe: no game art or text inside the DLL any more. Names come as a separate pack, icons are an optional download, the mod got a look of its own. 2.1 keeps its data next to the game's saves. |
-| **3.0** | The project opens up: three themes with animation, PlayStation controllers, settings in the game, your own keys and buttons, and a 100% tab with the game's checklist. |
+| **3.0** | The project opens up: three themes with animation, PlayStation controllers, settings in the game, your own keys and buttons, a 100% tab with the game's checklist, and everything in one DLL again: names, descriptions and icons. |
 
 The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Contents
 
 - **Explore:** [Three themes](#three-themes) · [100% completion](#100-completion)
-- **Get started:** [How it works](#how-it-works) · [Where it works](#where-it-works) · [Installation and icons](#installation-and-icons) · [Controls](#controls)
+- **Get started:** [How it works](#how-it-works) · [Where it works](#where-it-works) · [Installation](#installation) · [Controls](#controls)
 - **Reference:** [Settings](#settings) · [Data and backups](#data-and-backups) · [Troubleshooting](#troubleshooting) · [Custom packs and translations](#custom-packs-and-translations) · [Building](#building) · [Credits and license](#credits-and-license)
 
 ---
@@ -115,7 +115,7 @@ Counts come from the achievements' progress, so a few lines are known and the re
   </picture>
 </p>
 
-The mod reads the progress messages the game passes to libHttpClient and sends them on unchanged. It makes no network requests of its own and never changes your saves. Only `get-icons.bat` downloads anything, and only when you run it.
+The mod reads the progress messages the game passes to libHttpClient and sends them on unchanged. It makes no network requests of its own and never changes your saves.
 
 ## Where it works
 
@@ -134,31 +134,22 @@ On each of these the mod loads and hears the game. Full play, with the list, not
 
 This list grows as more ports are checked. If yours is missing and it works, or does not, open an [issue](https://github.com/Sumo1433/SumoNoir-Achievements/issues) with your `achievements.log`.
 
-## Installation and icons
+## Installation
 
-1. Download the archive from [Releases](https://github.com/Sumo1433/SumoNoir-Achievements/releases).
-2. Find your port's `mods` folder (see [Where it works](#where-it-works)). Create it if it is not there.
-3. Copy everything from the archive's `mods` folder into it:
+1. Download `Achievements.dll` from [Releases](https://github.com/Sumo1433/SumoNoir-Achievements/releases).
+2. Put it into your port's `mods` folder (see [Where it works](#where-it-works)). Create the folder if it is not there.
+3. Start the game and load a save.
 
-   ```text
-   mods\
-     Achievements.dll
-     get-icons.bat
-     achievements\
-   ```
+That is all: names, descriptions in five languages and the icons are inside the DLL.
 
-4. Start the game and load a save.
-
-After a save loads, the game reports the progress you already have. The mod takes it in quietly, without notifications. Without the `achievements` folder the mod still works and shows simple built-in names.
-
-**Icons are optional.** Run `get-icons.bat` in `mods` to download them from [larp-achievements-icons](https://github.com/Sumo1433/larp-achievements-icons) into `mods\achievements\icons`. Without them each theme draws its own medal or trophy.
+After a save loads, the game reports the progress you already have. The mod takes it in quietly, without notifications.
 
 <details>
 <summary>Updating and removing</summary>
 
-Updating from an older version: replace the files. The DLL keeps its name, `Achievements.dll`, so there is never a second copy. Progress and settings are kept.
+Updating from an older version: replace `Achievements.dll`. The `achievements` folder and `get-icons.bat` from versions 2.x are not needed any more, delete them: a pack folder beside the DLL would take over from the built-in names. Progress and settings are kept.
 
-To remove the mod, delete `Achievements.dll`, the `achievements` folder and `get-icons.bat` from `mods`. Your progress and settings stay in the data folder until you delete it.
+To remove the mod, delete `Achievements.dll` from `mods`. Your progress and settings stay in the data folder until you delete it.
 
 </details>
 
@@ -259,7 +250,7 @@ Open `achievements.log` in the data folder. The first lines say which folder the
 | No log at all | The DLL must sit right in `mods`. The port must not be started with `LARP_NO_MODS=1` |
 | `libHttpClient imports never bound` | The port does not run the game's libHttpClient, so the mod cannot hear the game |
 | `is already taken by another mod` | A conflicting mod sits in `mods`. Keep only one |
-| Medals instead of pictures | Run `get-icons.bat` and check `mods\achievements\icons` |
+| Medals instead of pictures | An `achievements` folder from version 2.x sits in `mods` without icons. Delete it |
 | `?` on the 100% tab | The mod cannot read that count. It does not mean zero |
 
 ## Custom packs and translations
@@ -278,7 +269,7 @@ achievements\
   pack.ini         name = what the pack is called
 ```
 
-A missing translation falls back to English, then Russian. The mod looks for the pack in `mods\achievements`, then in `pack` inside the data folder. Pictures in the data folder's `icons` win over the pack's.
+The pack inside the DLL is this repository's [pack/achievements](pack/achievements). To change names or pictures, put your own pack in `mods\achievements` or in `pack` inside the data folder: a pack folder takes over from the built-in one. A missing translation falls back to English, then Russian. Pictures in the data folder's `icons` win over everything; a missing picture comes from the DLL.
 
 </details>
 
@@ -309,4 +300,4 @@ The icons folder is optional. `--animate` also writes the animations. [render-as
 
 Made by **SumoNoir** ([Sumo1433](https://github.com/Sumo1433)). Thanks to the port developers, and to [GTABase](https://www.gtabase.com/articles/gta-6/gta-6-100-completion-guide-interactive-checklist) for the checklist data. Where the pack's texts come from: [CREDITS.txt](pack/achievements/CREDITS.txt).
 
-Code, medal, design and sounds: [MIT](LICENSE), © 2026 SumoNoir. If you use this code, keep the copyright line and the license with it. Game names, characters, places and the separately downloaded icons belong to their owners. This is an unofficial mod, not tied to Rockstar Games, Take-Two, Microsoft or Sony.
+Code, medal, design and sounds: [MIT](LICENSE), © 2026 SumoNoir. If you use this code, keep the copyright line and the license with it. Game names, characters, places, the achievement texts and the achievement icons inside the DLL belong to their owners. This is an unofficial mod, not tied to Rockstar Games, Take-Two, Microsoft or Sony.

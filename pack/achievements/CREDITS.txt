@@ -2,5 +2,5 @@ Russian names and descriptions (names.ru.tsv): the fan wiki achievements list, C
 English titles (names.en/de/fr.tsv): as listed on fan trophy guides; German and French guides keep the English titles.
 English, German and French descriptions: written for this mod.
 Chinese names and descriptions (names.zh-CN.tsv): the community trophy list on psnine.com.
-Achievement names belong to their rights holders. Icons are not included (see get-icons.bat).
+Achievement names and icons belong to their rights holders. The icons are built into the release DLL, not kept in this repository.
 Unofficial, not affiliated with Rockstar Games or Take-Two.

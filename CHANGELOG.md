@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.0.0 (December 2026)
+
+- The mod is called SumoNoir Achievements.
+- Everything in one DLL: names and descriptions in five languages and the 54 icons are built in. A pack folder or own pictures beside it still take over.
+- Three themes, each with its own notification, list and sound: Own, Xbox style and PlayStation style. Opening, tabs and notifications are animated.
+- Settings tab in the game: theme, language, notification place, time, size, sound, volume, hidden achievements, the list key and the controller buttons; reset with a backup and bringing progress back.
+- The list key can be one key or up to three held together; the controller combination can be 2 or 3 buttons.
+- PlayStation controllers (DualSense, DualSense Edge, DualShock 4) are read directly; the hints follow the last device used.
+- While the list is open the game gets no presses, and the closing press does not reach it either.
+- 100% tab: the game's completion from its newest save and the game's own checklist in three groups.
+- Locked achievements that count something show the count, like 41 / 100.
+- Works on more ports: larp, Vodka, MiniXS, larp-amd, victory-bogdy and JustCity.
+- Version and author in the DLL's Properties > Details.
+
 ## 2.1.0 (December 2026)
 
 - Data goes where larp keeps the saves: `<LARP_DATA_DIR>\achievements` (usually `Larp\data\achievements`) when `LARP_DATA_DIR` is set, read the way larp reads it; `%LOCALAPPDATA%\larp\achievements` otherwise.

@@ -20,7 +20,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-This license covers the code. Achievement names and conditions in src/data.rs
-come from https://gta.fandom.com/ru/wiki/Достижения_и_трофеи_в_GTA_VI (CC BY-SA 3.0).
-The images in icons/ belong to the game's rights holders and are not covered
-by this license.
+This license covers the code, the medal, the interface design and the sounds.
+The achievement names and descriptions in pack/achievements come from the sources
+listed in pack/achievements/CREDITS.txt (the Russian ones under CC BY-SA 3.0).
+The achievement icons built into the release DLL belong to the game's rights
+holders and are not covered by this license.
