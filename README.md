@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/banner.png" width="100%" alt="SumoNoir Achievements: three unlock notifications over an evening seaside town">
+  <img src="docs/readme-hero.en.jpg" width="100%" alt="SumoNoir Achievements: three themes, the F11 progress list and a 100% checklist over an evening waterfront">
   <h1>SumoNoir Achievements</h1>
   <p>Unlock notifications, a progress list and the game's 100% checklist, right in the game.</p>
   <p>
@@ -16,29 +16,29 @@ A Windows mod by **SumoNoir** for the PC ports of GTA VI that load mods from a `
 
 | Version | What it was about |
 |---|---|
-| 1.0 | The idea: Xbox-style unlock notifications and a progress list, with the achievement icons built into the DLL. |
-| 2.0 and 2.1 | Playing it safe: no game art or text inside the DLL any more. Names come as a separate pack, icons are an optional download, the mod got a look of its own. 2.1 keeps its data next to the game's saves. |
-| 3.0 | The project opens up: three themes with animation, PlayStation controllers, settings in the game, your own keys and buttons, and a 100% tab with the game's checklist. |
+| **1.0** | The idea: Xbox-style unlock notifications and a progress list, with the achievement icons built into the DLL. |
+| **2.0 and 2.1** | Playing it safe: no game art or text inside the DLL any more. Names come as a separate pack, icons are an optional download, the mod got a look of its own. 2.1 keeps its data next to the game's saves. |
+| **3.0** | The project opens up: three themes with animation, PlayStation controllers, settings in the game, your own keys and buttons, and a 100% tab with the game's checklist. |
 
 The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Contents
 
-- [Three themes](#three-themes)
-- [100% completion](#100-completion)
-- [Where it works](#where-it-works)
-- [Installation and icons](#installation-and-icons)
-- [Controls](#controls)
-- [Settings](#settings)
-- [Data and backups](#data-and-backups)
-- [Troubleshooting](#troubleshooting)
-- [Custom packs and translations](#custom-packs-and-translations)
-- [Building](#building)
-- [Credits and license](#credits-and-license)
+- **Explore:** [Three themes](#three-themes) · [100% completion](#100-completion)
+- **Get started:** [How it works](#how-it-works) · [Where it works](#where-it-works) · [Installation and icons](#installation-and-icons) · [Controls](#controls)
+- **Reference:** [Settings](#settings) · [Data and backups](#data-and-backups) · [Troubleshooting](#troubleshooting) · [Custom packs and translations](#custom-packs-and-translations) · [Building](#building) · [Credits and license](#credits-and-license)
+
+---
+
+<p><sub>01 / IN THE GAME</sub></p>
 
 ## Three themes
 
 Each theme has its own notification, list and sound. Switch between them in the Settings tab: a sample notification shows the change at once.
+
+<p align="center">
+  <img src="docs/readme-themes.en.jpg" width="760" alt="Three real notifications without downloaded icons: Own, Xbox style and PlayStation style">
+</p>
 
 | Theme | Look | Notification |
 |---|---|---|
@@ -46,31 +46,34 @@ Each theme has its own notification, list and sound. Switch between them in the 
 | Xbox style | Graphite, green, G scores, two columns | Bottom centre, unfolds from a circle |
 | PlayStation style | Midnight blue, white, one long list, metal trophies | Top right, slides in from the side |
 
-### Own
+<details>
+<summary>Own · list and animation</summary>
 
-![Own theme: the list with two unlocked achievements and the unlock notification](docs/own-showcase.en.png)
+![Own theme: the achievement list and the unlock notification](docs/own-showcase.en.png)
 
-<details><summary>Animation</summary>
+**Animation**
 
 ![Own theme: opening the list, changing tabs, settings and the notification](docs/own-motion.en.png)
 
 </details>
 
-### Xbox style
+<details>
+<summary>Xbox style · list and animation</summary>
 
 ![Xbox style: the list with G scores and the notification](docs/xbox-showcase.en.png)
 
-<details><summary>Animation</summary>
+**Animation**
 
 ![Xbox style: opening the list, changing tabs, settings and the notification](docs/xbox-motion.en.png)
 
 </details>
 
-### PlayStation style
+<details>
+<summary>PlayStation style · list and animation</summary>
 
 ![PlayStation style: the long list with trophies and the notification](docs/playstation-showcase.en.png)
 
-<details><summary>Animation</summary>
+**Animation**
 
 ![PlayStation style: opening the list, changing tabs, settings and the notification](docs/playstation-motion.en.png)
 
@@ -97,6 +100,23 @@ Below it is the game's own checklist in its three groups: Story & Tasks, Explora
 
 Counts come from the achievements' progress, so a few lines are known and the rest show `?`. Locked achievements that count something show it too, like `90 / 250` stunts. The checklist goals and shares are from [GTABase](https://www.gtabase.com/articles/gta-6/gta-6-100-completion-guide-interactive-checklist).
 
+---
+
+<p><sub>02 / SETUP AND CONTROLS</sub></p>
+
+## How it works
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/readme-flow.en.mobile.dark.svg">
+    <source media="(max-width: 600px)" srcset="docs/readme-flow.en.mobile.light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme-flow.en.dark.svg">
+    <img src="docs/readme-flow.en.light.svg" width="760" alt="Game progress reaches libHttpClient; SumoNoir Achievements reads the messages and shows a notification">
+  </picture>
+</p>
+
+The mod reads the progress messages the game passes to libHttpClient and sends them on unchanged. It makes no network requests of its own and never changes your saves. Only `get-icons.bat` downloads anything, and only when you run it.
+
 ## Where it works
 
 The mod needs a port that loads DLLs from a `mods` folder and runs the game's own libHttpClient.
@@ -122,27 +142,49 @@ This list grows as more ports are checked. If yours is missing and it works, or 
 
 4. Start the game and load a save.
 
-Updating from an older version: replace the files. The DLL keeps its name, `Achievements.dll`, so there is never a second copy. Progress and settings are kept.
-
 After a save loads, the game reports the progress you already have. The mod takes it in quietly, without notifications. Without the `achievements` folder the mod still works and shows simple built-in names.
 
 **Icons are optional.** Run `get-icons.bat` in `mods` to download them from [larp-achievements-icons](https://github.com/Sumo1433/larp-achievements-icons) into `mods\achievements\icons`. Without them each theme draws its own medal or trophy.
 
+<details>
+<summary>Updating and removing</summary>
+
+Updating from an older version: replace the files. The DLL keeps its name, `Achievements.dll`, so there is never a second copy. Progress and settings are kept.
+
 To remove the mod, delete `Achievements.dll`, the `achievements` folder and `get-icons.bat` from `mods`. Your progress and settings stay in the data folder until you delete it.
+
+</details>
 
 ## Controls
 
 While the list is open, the game gets no presses. The hints at the bottom follow what you used last: keyboard, Xbox or PlayStation controller.
 
-| Action | Keyboard | Xbox | PlayStation |
-|---|---|---|---|
-| Open or close the list | F11, or your keys | LB + RB + ↓, or your buttons | L1 + R1 + ↓, or your buttons |
-| Next / previous tab | Tab / Shift+Tab | RB / LB | R1 / L1 |
-| Turn the page | PgUp / PgDn | D-pad ← / → | D-pad ← / → |
-| Pick a setting | ↑ / ↓ | D-pad ↑ / ↓ | D-pad ↑ / ↓ |
-| Change it | ← / → | D-pad ← / → | D-pad ← / → |
-| Do the action, record keys | Enter | A | Cross |
-| Close | Esc | B | Circle |
+### Keyboard
+
+| Action | Keyboard |
+| --- | --- |
+| Open or close the list | <kbd>F11</kbd>, or your keys |
+| Next / previous tab | <kbd>Tab</kbd> / <kbd>Shift+Tab</kbd> |
+| Turn the page | <kbd>PgUp</kbd> / <kbd>PgDn</kbd> |
+| Pick a setting | ↑ / ↓ |
+| Change it | ← / → |
+| Do the action, record keys | <kbd>Enter</kbd> |
+| Close | <kbd>Esc</kbd> |
+
+<details>
+<summary>Xbox and PlayStation buttons</summary>
+
+| Action | Xbox | PlayStation |
+| --- | --- | --- |
+| Open or close the list | LB + RB + ↓, or your buttons | L1 + R1 + ↓, or your buttons |
+| Next / previous tab | RB / LB | R1 / L1 |
+| Turn the page | D-pad ← / → | D-pad ← / → |
+| Pick a setting | D-pad ↑ / ↓ | D-pad ↑ / ↓ |
+| Change it | D-pad ← / → | D-pad ← / → |
+| Do the action, record keys | A | Cross |
+| Close | B | Circle |
+
+</details>
 
 Xbox controllers work through XInput. DualSense, DualSense Edge and DualShock 4 are read directly, with no Steam or DS4Windows needed. You can plug a controller in while playing.
 
@@ -158,11 +200,18 @@ In Settings, pick **Pad buttons** and press Enter (A, Cross). Let go, then hold 
 
 One button alone is not taken: the game uses them all. L3+R3 and LB+RB+View are not taken either, the game and larp use them. The triggers (LT/RT, L2/R2) cannot be used yet.
 
+---
+
+<p><sub>03 / SETTINGS AND REFERENCE</sub></p>
+
 ## Settings
 
 ![The Settings tab](docs/settings.en.png)
 
 Everything here also lives in `config.ini` in the data folder. A change in the game is written there at once.
+
+<details>
+<summary>All config.ini values and defaults</summary>
 
 | `config.ini` key | Values | Default |
 |---|---|---|
@@ -178,6 +227,8 @@ Everything here also lives in `config.ini` in the data folder. A change in the g
 | `pad` | 2 or 3 buttons joined with `+`, like `LB+RB+Down`; PlayStation names work too | `LB+RB+Down` |
 
 `language = auto` follows Windows and falls back to English. `place = auto` puts the notification where the theme wants it. `hidden = show` shows the names of hidden achievements before you unlock them.
+
+</details>
 
 ## Data and backups
 
@@ -200,13 +251,14 @@ Open `achievements.log` in the data folder. The first lines say which folder the
 |---|---|
 | No log at all | The DLL must sit right in `mods`. The port must not be started with `LARP_NO_MODS=1` |
 | `libHttpClient imports never bound` | The port does not run the game's libHttpClient, so the mod cannot hear the game |
-| `is already taken by another mod` | Another achievements mod sits in `mods`. Keep one of them |
+| `is already taken by another mod` | A conflicting mod sits in `mods`. Keep only one |
 | Medals instead of pictures | Run `get-icons.bat` and check `mods\achievements\icons` |
 | `?` on the 100% tab | The mod cannot read that count. It does not mean zero |
 
-The mod reads the progress messages the game passes to libHttpClient and sends them on unchanged. It makes no network requests of its own and never changes your saves. Only `get-icons.bat` downloads anything, and only when you run it.
-
 ## Custom packs and translations
+
+<details>
+<summary>Pack files, translations and icon priority</summary>
 
 The pack is plain text, editable in any editor. Fields are separated by a tab.
 
@@ -221,7 +273,12 @@ achievements\
 
 A missing translation falls back to English, then Russian. The mod looks for the pack in `mods\achievements`, then in `pack` inside the data folder. Pictures in the data folder's `icons` win over the pack's.
 
+</details>
+
 ## Building
+
+<details>
+<summary>Build commands and interface previews</summary>
 
 You need Rust on Windows.
 
@@ -238,6 +295,8 @@ cargo run --release --example preview -- out pack/achievements en C:/path/to/ico
 ```
 
 The icons folder is optional. `--animate` also writes the animations. [render-assets.ps1](docs/render-assets.ps1) builds the README pictures from these renders.
+
+</details>
 
 ## Credits and license
 
