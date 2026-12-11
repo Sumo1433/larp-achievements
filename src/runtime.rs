@@ -251,6 +251,7 @@ impl Icons {
     fn get(&mut self, pack: &Pack, id: u32) -> Option<&Image> {
         if !self.cache.contains_key(&id) {
             let img = pack.icon_path(&self.own, id).and_then(|p| crate::icons::load(&p));
+            let img = img.or_else(|| crate::embedded::icon(id).and_then(crate::icons::load_bytes));
             self.cache.insert(id, img);
         }
         self.cache.get(&id).and_then(Option::as_ref)
@@ -319,7 +320,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         "language {}, theme {}, pack {}",
         lang.tag(),
         cfg.theme.tag(),
-        pack_dir.as_ref().map_or("none".to_string(), |d| format!("{} ({} achievements)", d.display(), pack.ids.len()))
+        pack_dir.as_ref().map_or_else(|| format!("built in ({} achievements)", pack.ids.len()), |d| format!("{} ({} achievements)", d.display(), pack.ids.len()))
     ));
     let mut icons = Icons { own: dir.join("icons"), cache: HashMap::new() };
 

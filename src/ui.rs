@@ -456,7 +456,7 @@ pub fn list<'a>(
         WHITE,
         Align::Left,
     );
-    let sub = if pack.dir.is_none() {
+    let sub = if pack.dir.is_none() && pack.label.is_empty() {
         format!("{}  ·  {}", i18n::fill(w.n_of_m, got, total), w.no_pack)
     } else if pack.label.is_empty() {
         i18n::fill(w.n_of_m, got, total)

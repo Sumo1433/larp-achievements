@@ -52,6 +52,32 @@ mod imp {
         }
     }
 
+    /// An image held in memory: the icons built into the DLL.
+    pub fn load_bytes(bytes: &[u8]) -> Option<Image> {
+        unsafe {
+            CoInitializeEx(std::ptr::null_mut(), 0x2);
+            let mut factory = std::ptr::null_mut();
+            if CoCreateInstance(&CLSID_WIC_FACTORY, std::ptr::null_mut(), 1, &IID_WIC_FACTORY, &mut factory) < 0 {
+                return None;
+            }
+            let mut out = None;
+            let mut stream = std::ptr::null_mut();
+            // IWICImagingFactory::CreateStream, IWICStream::InitializeFromMemory, CreateDecoderFromStream
+            let new_stream: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 = m(factory, 14);
+            if new_stream(factory, &mut stream) >= 0 {
+                let init: unsafe extern "system" fn(*mut c_void, *const u8, u32) -> i32 = m(stream, 16);
+                let from_stream: unsafe extern "system" fn(*mut c_void, *mut c_void, *const Guid, u32, *mut *mut c_void) -> i32 = m(factory, 4);
+                let mut dec = std::ptr::null_mut();
+                if init(stream, bytes.as_ptr(), bytes.len() as u32) >= 0 && from_stream(factory, stream, std::ptr::null(), 0, &mut dec) >= 0 {
+                    out = decode(factory, dec);
+                }
+                release(stream);
+            }
+            release(factory);
+            out
+        }
+    }
+
     /// Frame 0 of a decoder as straight RGBA (the decoder is released).
     unsafe fn decode(factory: *mut c_void, dec: *mut c_void) -> Option<Image> {
         let mut frame = std::ptr::null_mut();
@@ -94,8 +120,11 @@ mod imp {
     use crate::gfx::Image;
 
     pub fn load(path: &std::path::Path) -> Option<Image> {
-        let file = std::fs::File::open(path).ok()?;
-        let mut d = png::Decoder::new(std::io::BufReader::new(file));
+        load_bytes(&std::fs::read(path).ok()?)
+    }
+
+    pub fn load_bytes(bytes: &[u8]) -> Option<Image> {
+        let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
         d.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
         let mut r = d.read_info().ok()?;
         let mut buf = vec![0; r.output_buffer_size()];
@@ -117,4 +146,9 @@ mod imp {
 
 pub fn load(path: &Path) -> Option<Image> {
     imp::load(path)
+}
+
+/// An image held in memory (the icons built into the DLL).
+pub fn load_bytes(bytes: &[u8]) -> Option<Image> {
+    imp::load_bytes(bytes)
 }

@@ -3,6 +3,10 @@
 //! unlock toasts and a progress list over the game window.
 pub mod builtin;
 pub mod config;
+/// The names, descriptions and icons built into the DLL (see build.rs).
+pub mod embedded {
+    include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
+}
 pub mod gfx;
 pub mod i18n;
 pub mod icons;

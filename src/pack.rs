@@ -134,10 +134,21 @@ pub fn builtin(lang: Lang) -> Pack {
 
 /// Loads the pack in `dir` for `lang`. Names come from that language, then English, then
 /// Russian, then any other file in the pack, id by id.
+/// Without a folder, the pack built into the DLL.
 pub fn load(dir: Option<&Path>, lang: Lang) -> Pack {
-    let Some(dir) = dir else { return builtin(lang) };
-    let (ids, hidden) = read(&dir.join("list.tsv")).map(|t| parse_list(&t)).unwrap_or_default();
+    match dir {
+        Some(dir) => load_with(|f| read(&dir.join(f)), Some(dir.to_path_buf()), lang),
+        None if crate::embedded::file("list.tsv").is_some() => load_with(|f| crate::embedded::file(f).map(str::to_string), None, lang),
+        None => builtin(lang),
+    }
+}
+
+fn load_with(read: impl Fn(&str) -> Option<String>, dir: Option<PathBuf>, lang: Lang) -> Pack {
+    let (ids, hidden) = read("list.tsv").map(|t| parse_list(&t)).unwrap_or_default();
     let mut names = BTreeMap::new();
+    if lang == Lang::Uk && read("names.uk.tsv").is_none() {
+        names = builtin(lang).names; // the pack has no Ukrainian: the mod's own Ukrainian names come first
+    }
     let mut order: Vec<String> = vec![lang.tag().into(), "en".into(), "ru".into()];
     order.extend(crate::i18n::ALL.iter().map(|l| l.tag().to_string()));
     let mut done = BTreeSet::new();
@@ -145,16 +156,16 @@ pub fn load(dir: Option<&Path>, lang: Lang) -> Pack {
         if !done.insert(tag.clone()) {
             continue;
         }
-        if let Some(t) = read(&dir.join(format!("names.{tag}.tsv"))) {
+        if let Some(t) = read(&format!("names.{tag}.tsv")) {
             for (id, n) in parse_names(&t) {
                 names.entry(id).or_insert(n);
             }
         }
     }
-    let label = read(&dir.join("pack.ini"))
+    let label = read("pack.ini")
         .and_then(|t| t.lines().find_map(|l| l.split_once('=').filter(|(k, _)| k.trim() == "name").map(|(_, v)| v.trim().to_string())))
         .unwrap_or_default();
-    Pack { dir: Some(dir.to_path_buf()), ids, hidden, names, label }
+    Pack { dir, ids, hidden, names, label }
 }
 
 #[cfg(test)]
@@ -163,12 +174,21 @@ mod tests {
 
     #[test]
     fn builtin_names_without_a_pack() {
-        let p = load(None, Lang::Ru);
+        let p = builtin(Lang::Ru);
         assert!(p.dir.is_none());
         assert_eq!(p.ids.len(), 54);
         assert_eq!(p.name(3), Some("Глава 2 пройдена"));
-        assert_eq!(load(None, Lang::De).name(3), Some("Chapter 2 Done"));
-        assert_eq!(load(None, Lang::Uk).description(54), Some("Зареєструвати 10 машин через застосунок Scooter Bros"));
+        assert_eq!(builtin(Lang::De).name(3), Some("Chapter 2 Done"));
+        assert_eq!(builtin(Lang::Uk).description(54), Some("Зареєструвати 10 машин через застосунок Scooter Bros"));
+    }
+
+    #[test]
+    fn the_pack_inside_the_dll() {
+        let p = load(None, Lang::En);
+        assert!(p.dir.is_none() && !p.label.is_empty());
+        assert_eq!(p.ids.len(), 54);
+        assert!(p.name(3).is_some() && p.description(3).is_some());
+        assert!(load(None, Lang::Uk).name(3) == builtin(Lang::Uk).name(3));
     }
 
     #[test]
