@@ -818,6 +818,32 @@ static SET_ZH_TW: SetWords = SetWords {
     restore_done: "已從最近的副本恢復進度。",
 };
 
+/// The 100% tab's words.
+pub struct HundredWords {
+    pub completion: &'static str,
+    /// "{n}" the save's title, "{m}" when it was written
+    pub from_save: &'static str,
+    pub no_save: &'static str,
+    pub note: &'static str,
+}
+
+pub fn hundred_words(l: Lang) -> &'static HundredWords {
+    match l {
+        Lang::En => &HundredWords { completion: "Game completion", from_save: "Save: {n} · {m}", no_save: "No game save found yet: the share shows after the first save.", note: "Counters come from the achievements' progress and go up to each achievement's goal." },
+        Lang::Ru => &HundredWords { completion: "Прохождение игры", from_save: "Сохранение: {n} · {m}", no_save: "Сохранение игры пока не найдено: процент появится после первого сохранения.", note: "Счётчики берутся из прогресса достижений и идут до цели каждого достижения." },
+        Lang::Uk => &HundredWords { completion: "Проходження гри", from_save: "Збереження: {n} · {m}", no_save: "Збереження гри ще не знайдено: відсоток з’явиться після першого збереження.", note: "Лічильники беруться з прогресу досягнень і йдуть до мети кожного досягнення." },
+        Lang::De => &HundredWords { completion: "Spielfortschritt", from_save: "Spielstand: {n} · {m}", no_save: "Noch kein Spielstand gefunden: der Anteil erscheint nach dem ersten Speichern.", note: "Die Zähler kommen aus dem Fortschritt der Erfolge und reichen bis zu deren Ziel." },
+        Lang::Fr => &HundredWords { completion: "Progression du jeu", from_save: "Sauvegarde : {n} · {m}", no_save: "Aucune sauvegarde trouvée : le pourcentage apparaît après la première sauvegarde.", note: "Les compteurs viennent de la progression des succès et vont jusqu'à leur objectif." },
+        Lang::Es => &HundredWords { completion: "Progreso del juego", from_save: "Partida: {n} · {m}", no_save: "Aún no hay partida guardada: el porcentaje aparece tras el primer guardado.", note: "Los contadores salen del progreso de los logros y llegan hasta su objetivo." },
+        Lang::It => &HundredWords { completion: "Completamento del gioco", from_save: "Salvataggio: {n} · {m}", no_save: "Nessun salvataggio trovato: la percentuale appare dopo il primo salvataggio.", note: "I contatori vengono dai progressi degli obiettivi e arrivano fino al loro traguardo." },
+        Lang::Pl => &HundredWords { completion: "Ukończenie gry", from_save: "Zapis: {n} · {m}", no_save: "Nie znaleziono jeszcze zapisu gry: procent pojawi się po pierwszym zapisie.", note: "Liczniki pochodzą z postępu osiągnięć i sięgają do celu każdego z nich." },
+        Lang::PtBr => &HundredWords { completion: "Progresso do jogo", from_save: "Save: {n} · {m}", no_save: "Nenhum save encontrado ainda: a porcentagem aparece depois do primeiro save.", note: "Os contadores vêm do progresso das conquistas e vão até a meta de cada uma." },
+        Lang::Tr => &HundredWords { completion: "Oyun tamamlama", from_save: "Kayıt: {n} · {m}", no_save: "Henüz oyun kaydı yok: oran ilk kayıttan sonra görünür.", note: "Sayaçlar başarımların ilerlemesinden gelir ve her başarımın hedefine kadar gider." },
+        Lang::ZhCn => &HundredWords { completion: "游戏完成度", from_save: "存档：{n} · {m}", no_save: "尚未找到游戏存档：首次存档后显示完成度。", note: "计数来自成就进度，最多到各成就的目标。" },
+        Lang::ZhTw => &HundredWords { completion: "遊戲完成度", from_save: "存檔：{n} · {m}", no_save: "尚未找到遊戲存檔：首次存檔後顯示完成度。", note: "計數來自成就進度，最多到各成就的目標。" },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

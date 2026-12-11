@@ -81,6 +81,14 @@ fn main() {
         key: "F11".into(),
         device,
         settings: achievements::settings::view(&Config::default(), lang, 2, ""),
+        hundred: ui::HundredView {
+            percent: Some(56.43),
+            save: "Autosave".into(),
+            when: i18n::date(lang, 1_765_400_000),
+            goals: achievements::saves::goals(&pack, &p, |id| ui::label(w, &pack, &p, id, false).0),
+        },
+        // long after opening: everything at rest
+        motion: ui::Motion { clock: 10.0, ..Default::default() },
     };
     for (file, filter, page) in [("list.png", Filter::All, 0), ("list-page3.png", Filter::All, 2), ("list-unlocked.png", Filter::Unlocked, 0)] {
         save(&ui::list(lang, &pack, &p, &icon, &state(filter, page, Device::Keys), 1.0), file);
@@ -104,6 +112,18 @@ fn main() {
         let mut st = state(Filter::Settings, 0, Device::Keys);
         st.settings.note = achievements::i18n::settings_words(lang).reset_ask.into();
         save(&skin::list(theme, lang, &pack, &p, &icon, &st, 1.0), &format!("{t}-settings.png"));
+        save(&skin::list(theme, lang, &pack, &p, &icon, &state(Filter::Hundred, 0, device), 1.0), &format!("{t}-100.png"));
+        // the list as it opens, and right after a tab change
+        for k in [0.08, 0.2] {
+            let mut st = state(Filter::All, 0, device);
+            st.motion.clock = k;
+            save(&skin::list(theme, lang, &pack, &p, &icon, &st, 1.0), &format!("{t}-open-{k}.png"));
+            let mut st = state(Filter::Unlocked, 0, device);
+            st.motion = ui::Motion { clock: 5.0 + k, changed_at: 5.0, from_filter: Some(Filter::All), from_page: 0, from_sel: 0 };
+            save(&skin::list(theme, lang, &pack, &p, &icon, &st, 1.0), &format!("{t}-tab-{k}.png"));
+        }
+        // the toast a while after it came in (for themes whose toast keeps moving)
+        save(&skin::toast(theme, lang, 20, &name, icon(20), got, all.len(), 1.0, 3.0), &format!("{t}-toast-later.png"));
     }
     let st = state(Filter::All, 0, Device::Keys);
     save(&ui::list(lang, &achievements::pack::load(None, lang), &p, &|_| None, &st, 1.0), "list-no-pack.png");

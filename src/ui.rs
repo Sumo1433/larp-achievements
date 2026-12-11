@@ -136,18 +136,20 @@ pub enum Filter {
     All,
     Unlocked,
     Locked,
+    Hundred,
     Settings,
 }
 
 impl Filter {
     pub fn prev(self) -> Filter {
-        self.next().next().next()
+        self.next().next().next().next()
     }
     pub fn next(self) -> Filter {
         match self {
             Filter::All => Filter::Unlocked,
             Filter::Unlocked => Filter::Locked,
-            Filter::Locked => Filter::Settings,
+            Filter::Locked => Filter::Hundred,
+            Filter::Hundred => Filter::Settings,
             Filter::Settings => Filter::All,
         }
     }
@@ -165,7 +167,7 @@ pub fn visible(p: &Progress, pack: &Pack, filter: Filter) -> Vec<u32> {
             Filter::All => true,
             Filter::Unlocked => p.get(*id).unlocked(),
             Filter::Locked => !p.get(*id).unlocked(),
-            Filter::Settings => false,
+            Filter::Settings | Filter::Hundred => false,
         })
         .collect()
 }
@@ -183,6 +185,45 @@ pub struct ListState {
     /// What was pressed last: the footer shows its buttons.
     pub device: Device,
     pub settings: SettingsView,
+    pub hundred: HundredView,
+    pub motion: Motion,
+}
+
+/// Time, for themes that move: the list is drawn again every frame while `skin::list_animating`
+/// says so.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Motion {
+    /// Seconds since the list opened.
+    pub clock: f32,
+    /// `clock` when the tab, the page or the chosen setting last changed.
+    pub changed_at: f32,
+    /// What was shown before that change.
+    pub from_filter: Option<Filter>,
+    pub from_page: usize,
+    pub from_sel: usize,
+}
+
+/// The 100% tab: the game's own completion from its newest save, and counters that the
+/// achievements' progress gives.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HundredView {
+    /// Completion in percent, as the game's save menu shows it.
+    pub percent: Option<f32>,
+    /// The save it comes from (the game's own title for it) and when it was written.
+    pub save: String,
+    pub when: String,
+    pub goals: Vec<Goal>,
+}
+
+/// A counter: `have` of `need`, for the achievement `id`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Goal {
+    pub id: u32,
+    pub name: String,
+    pub have: u32,
+    pub need: u32,
+    /// Counted in dollars.
+    pub money: bool,
 }
 
 /// The name and description shown for `id`, keeping hidden ones secret while locked.
@@ -208,12 +249,13 @@ const OWN: Palette = Palette {
 };
 
 /// The tabs: each filter with its count, then the settings.
-pub fn tabs_of(lang: Lang, total: usize, got: usize) -> [(Filter, &'static str, Option<usize>); 4] {
+pub fn tabs_of(lang: Lang, total: usize, got: usize) -> [(Filter, &'static str, Option<usize>); 5] {
     let w = i18n::words(lang);
     [
         (Filter::All, w.all, Some(total)),
         (Filter::Unlocked, w.unlocked, Some(got)),
         (Filter::Locked, w.locked, Some(total - got)),
+        (Filter::Hundred, "100%", None),
         (Filter::Settings, i18n::settings_words(lang).settings, None),
     ]
 }
@@ -283,6 +325,8 @@ pub fn list<'a>(lang: Lang, pack: &Pack, p: &Progress, icons: &dyn Fn(u32) -> Op
     let gy = y0 + head + tabs;
     if st.filter == Filter::Settings {
         skin::settings_body(&mut c, &OWN, hx, gy, bw - pad * 2.0, (ch + gap) * PER_COLUMN as f32, &st.settings, s);
+    } else if st.filter == Filter::Hundred {
+        skin::hundred_body(&mut c, &OWN, hx, gy, bw - pad * 2.0, (ch + gap) * PER_COLUMN as f32, &st.hundred, lang, icons, s);
     } else if ids.is_empty() {
         c.text(w.empty, x0, gy, bw, (ch + gap) * PER_COLUMN as f32, 20.0 * s, 400, DIM, Align::Center);
     }
@@ -341,7 +385,7 @@ pub fn list<'a>(lang: Lang, pack: &Pack, p: &Progress, icons: &dyn Fn(u32) -> Op
     // footer: keys and page
     let fy = y0 + bh - pad - 30.0 * s;
     skin::footer(&mut c, &OWN, hx, fy + 3.0 * s, st, lang, s);
-    if st.filter != Filter::Settings {
+    if !matches!(st.filter, Filter::Settings | Filter::Hundred) {
         c.text(&i18n::fill(w.page, page + 1, pages(ids.len())), x0 + bw - pad - 240.0 * s, fy, 240.0 * s, 30.0 * s, 14.0 * s, 600, GREY, Align::Right);
     }
     c
@@ -380,7 +424,7 @@ mod tests {
         assert_eq!(visible(&p, &pack(), Filter::All), vec![1, 2, 3, 9]);
         assert_eq!(visible(&p, &pack(), Filter::Unlocked), vec![1]);
         assert_eq!(visible(&p, &pack(), Filter::Locked), vec![2, 3, 9]);
-        assert_eq!((Filter::Locked.next(), Filter::Settings.next(), Filter::All.prev()), (Filter::Settings, Filter::All, Filter::Settings));
+        assert_eq!((Filter::Locked.next(), Filter::Settings.next(), Filter::All.prev()), (Filter::Hundred, Filter::All, Filter::Settings));
         assert!(visible(&p, &pack(), Filter::Settings).is_empty());
         assert_eq!((pages(0), pages(16), pages(17), pages(54)), (1, 1, 2, 4));
     }
@@ -388,7 +432,7 @@ mod tests {
     #[test]
     fn draws_without_a_pack_or_icons() {
         let p = Progress::new();
-        let st = ListState { filter: Filter::All, page: 3, reveal_hidden: false, key: "F11".into(), device: Device::Keys, settings: SettingsView::default() };
+        let st = ListState { filter: Filter::All, page: 3, reveal_hidden: false, key: "F11".into(), device: Device::Keys, settings: SettingsView::default(), hundred: Default::default(), motion: Default::default() };
         let c = list(Lang::En, &Pack::default(), &p, &|_| None, &st, 0.6);
         assert!(c.w > 600 && c.h > 400);
         let t = toast(i18n::words(Lang::En), "Name", None, 0, 0, 1.0);

@@ -55,6 +55,13 @@ fn pick_dir(ach: Option<&str>, larp_data: Option<&str>, local: &Path) -> (PathBu
     }
 }
 
+/// Where the game keeps its saves: larp's data folder, then the default ones of larp and VIctory.
+fn save_roots() -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = ["LARP_DATA_DIR", "VICTORY_DATA_DIR"].iter().filter_map(|k| env_path(std::env::var(k).ok().as_deref())).collect();
+    roots.extend([local().join("larp"), local().join("victory")]);
+    roots.into_iter().map(|d| d.join("7952987A").join("saves")).collect()
+}
+
 pub fn data_dir() -> PathBuf {
     let var = |k| std::env::var(k).ok();
     pick_dir(var("ACH_DIR").as_deref(), var("LARP_DATA_DIR").as_deref(), &local()).0
@@ -335,7 +342,10 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         key: config::key_name(cfg.key),
         device: Device::Keys,
         settings: Default::default(),
+        hundred: Default::default(),
+        motion: Default::default(),
     };
+    let mut opened = Instant::now();
     let mut sel = 0usize;
     let mut note = String::new();
     let mut armed: Option<(settings::Item, Instant)> = None;
@@ -406,6 +416,10 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         if pressed(0) || combo || (list_open && (pressed(1) || down(input::B))) {
             list_open = !list_open;
             release_guard = !list_open;
+            if list_open {
+                opened = Instant::now();
+                st.motion = Default::default();
+            }
             toggled = true;
             armed = None;
             note.clear();
@@ -523,12 +537,35 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         prev_keys = keys;
         (prev_xbox, prev_ps) = (xbox, ps);
 
+        // what the themes animate from
+        let shown = (Some(st.filter), st.page, sel);
+        if list_open && shown != (st.motion.from_filter, st.motion.from_page, st.motion.from_sel) {
+            if st.motion.from_filter.is_some() {
+                st.motion.changed_at = st.motion.clock;
+            }
+            (st.motion.from_filter, st.motion.from_page, st.motion.from_sel) = shown;
+        }
+        st.motion.clock = opened.elapsed().as_secs_f32();
+
         release_guard &= b != 0 || keys.iter().any(|k| *k);
         crate::block::set((list_open || release_guard) && focused);
 
         // list
         match (list_open && focused, rect) {
-            (true, Some(r)) if dirty => {
+            (true, Some(r)) if dirty || skin::list_animating(cfg.theme, &st) => {
+                if dirty && st.filter == Filter::Hundred {
+                    let w = i18n::words(lang);
+                    st.hundred = match crate::saves::newest(&save_roots()) {
+                        Some((p, title, t)) => ui::HundredView {
+                            percent: Some(p),
+                            save: title,
+                            when: i18n::date(lang, t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())),
+                            goals: vec![],
+                        },
+                        None => Default::default(),
+                    };
+                    st.hundred.goals = crate::saves::goals(&pack, &progress, |id| ui::label(w, &pack, &progress, id, st.reveal_hidden).0);
+                }
                 let chh = (r.bottom - r.top) as f32;
                 let s = ((chh / 1080.0) * cfg.scale).clamp(0.6, 2.0).min(chh * 0.96 / 900.0);
                 st.settings = settings::view(&cfg, lang, sel, &note);
@@ -577,8 +614,8 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
             let tin = skin::toast_in(cfg.theme);
             let hold = cfg.toast_seconds;
             // themes that unfold are drawn again while they come in
-            if tt.px.1 == 0 || (cfg.theme == Theme::Xbox && t < tin + 0.05) {
-                let c = skin::toast(cfg.theme, lang, tt.id, &tt.name, icons.get(&pack, tt.id), tt.got, tt.total, tt.s, (t / tin).min(1.0));
+            if tt.px.1 == 0 || skin::toast_live(cfg.theme, t / tin) {
+                let c = skin::toast(cfg.theme, lang, tt.id, &tt.name, icons.get(&pack, tt.id), tt.got, tt.total, tt.s, t / tin);
                 tt.px = (c.bgra(), c.w, c.h);
             }
             let a = if t < tin {

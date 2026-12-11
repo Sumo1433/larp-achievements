@@ -9,6 +9,7 @@ pub mod input;
 pub mod pack;
 pub mod pe;
 pub mod progress;
+pub mod saves;
 pub mod settings;
 pub mod ps;
 pub mod skin;

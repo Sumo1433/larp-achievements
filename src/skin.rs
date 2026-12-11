@@ -28,6 +28,7 @@ pub struct Palette {
 
 /// The unlock toast in `theme`. `open` runs 0 to 1 while it comes in (themes that unfold use it).
 #[allow(clippy::too_many_arguments)]
+/// `open` is the time since the toast started over `toast_in`: 0 to 1 while it comes in, then on.
 pub fn toast(theme: Theme, lang: Lang, id: u32, name: &str, icon: Option<&Image>, got: usize, total: usize, s: f32, open: f32) -> Canvas {
     let w = crate::i18n::words(lang);
     match theme {
@@ -131,6 +132,8 @@ pub fn footer(c: &mut Canvas, pal: &Palette, x: f32, y: f32, st: &ListState, lan
             (tabs, w.hint_filter),
             (close, w.hint_close),
         ]
+    } else if st.filter == crate::ui::Filter::Hundred {
+        vec![(tabs, w.hint_filter), (close, w.hint_close)]
     } else {
         vec![
             (if pad { vec![Press::Dpad(input::LEFT | input::RIGHT)] } else { vec![Press::Key("PgUp"), Press::Key("PgDn")] }, w.hint_pages),
@@ -262,4 +265,72 @@ pub fn toast_in(theme: Theme) -> f32 {
         Theme::PlayStation => 0.25,
         Theme::Own => 0.3,
     }
+}
+
+/// Whether the list should be drawn again next frame: while it opens and right after a change.
+/// Themes with motion that keeps going can say yes for longer.
+pub fn list_animating(_theme: Theme, st: &ListState) -> bool {
+    st.motion.clock < 0.45 || st.motion.clock - st.motion.changed_at < 0.35
+}
+
+/// Whether the toast should be drawn again next frame; `open` is the time since it started
+/// over `toast_in` (1 when it is fully in, more after).
+pub fn toast_live(theme: Theme, open: f32) -> bool {
+    theme == Theme::Xbox && open < 1.05
+}
+
+/// The 100% tab: the game's completion large, with its bar, then the counters as rows.
+#[allow(clippy::too_many_arguments)]
+pub fn hundred_body<'a>(
+    c: &mut Canvas,
+    pal: &Palette,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    v: &crate::ui::HundredView,
+    lang: Lang,
+    icons: &dyn Fn(u32) -> Option<&'a Image>,
+    s: f32,
+) {
+    let hw = crate::i18n::hundred_words(lang);
+    c.text(hw.completion, x, y + 4.0 * s, w * 0.5, 30.0 * s, 17.0 * s, 600, pal.sub, Align::Left);
+    let big = v.percent.map_or("\u{2014}".to_string(), |p| format!("{p:.2}%"));
+    c.text(&big, x, y + 30.0 * s, w * 0.5, 60.0 * s, 46.0 * s, 700, pal.text, Align::Left);
+    let sub = if v.percent.is_some() { crate::i18n::fill(hw.from_save, &v.save, &v.when) } else { hw.no_save.to_string() };
+    c.text(&sub, x + w * 0.5, y + 30.0 * s, w * 0.5, 60.0 * s, 14.0 * s, 400, pal.sub, Align::Right);
+    let by = y + 96.0 * s;
+    c.rrect(x, by, w, 8.0 * s, 4.0 * s, pal.chip);
+    if let Some(p) = v.percent {
+        c.rrect(x, by, (w * p / 100.0).clamp(8.0 * s, w), 8.0 * s, 4.0 * s, pal.accent);
+    }
+    // two columns of counters
+    let top = by + 26.0 * s;
+    let (gap, rh) = (10.0 * s, 52.0 * s);
+    let cw = (w - gap) / 2.0;
+    for (i, g) in v.goals.iter().enumerate() {
+        let gx = x + (i % 2) as f32 * (cw + gap);
+        let gy = top + (i / 2) as f32 * (rh + 6.0 * s);
+        if gy + rh > y + h - 30.0 * s {
+            break;
+        }
+        c.rrect(gx, gy, cw, rh, pal.round * s, pal.pick);
+        let isz = 38.0 * s;
+        if let Some(img) = icons(g.id) {
+            c.image(img, gx + 8.0 * s, gy + (rh - isz) / 2.0, isz, pal.round * s, g.have < g.need);
+        }
+        let tx = gx + 8.0 * s + isz + 12.0 * s;
+        let num = |n: u32| if g.money { format!("${n}") } else { n.to_string() };
+        let count = format!("{} / {}", num(g.have), num(g.need));
+        let cwid = crate::text::width(&count, 15.0 * s, 700) + 8.0 * s;
+        c.text(&g.name, tx, gy + 6.0 * s, cw - (tx - gx) - cwid - 12.0 * s, 24.0 * s, 15.0 * s, 600, pal.text, Align::Left);
+        c.text(&count, gx + cw - cwid - 12.0 * s, gy + 6.0 * s, cwid, 24.0 * s, 15.0 * s, 700, if g.have >= g.need { pal.accent } else { pal.sub }, Align::Right);
+        let (bx, bwid) = (tx, cw - (tx - gx) - 12.0 * s);
+        c.rrect(bx, gy + rh - 14.0 * s, bwid, 4.0 * s, 2.0 * s, pal.chip);
+        let f = if g.need > 0 { (g.have as f32 / g.need as f32).min(1.0) } else { 0.0 };
+        if f > 0.0 {
+            c.rrect(bx, gy + rh - 14.0 * s, (bwid * f).max(4.0 * s), 4.0 * s, 2.0 * s, pal.accent);
+        }
+    }
+    c.text(hw.note, x, y + h - 26.0 * s, w, 22.0 * s, 13.0 * s, 400, pal.dim, Align::Center);
 }

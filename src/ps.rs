@@ -164,6 +164,8 @@ pub fn list<'a>(lang: Lang, pack: &Pack, p: &Progress, icons: &dyn Fn(u32) -> Op
     let page = st.page.min(ids.len().div_ceil(PER_PAGE).max(1) - 1);
     if st.filter == Filter::Settings {
         skin::settings_body(&mut c, &PAL, pad, gy, rw, body, &st.settings, s);
+    } else if st.filter == Filter::Hundred {
+        skin::hundred_body(&mut c, &PAL, pad, gy, rw, body, &st.hundred, lang, icons, s);
     } else if ids.is_empty() {
         c.text(w.empty, 0.0, gy, bw, body, 20.0 * s, 400, GREY, Align::Center);
     }
@@ -206,7 +208,7 @@ pub fn list<'a>(lang: Lang, pack: &Pack, p: &Progress, icons: &dyn Fn(u32) -> Op
 
     let fy = bh - pad - 28.0 * s;
     skin::footer(&mut c, &PAL, pad, fy, st, lang, s);
-    if st.filter != Filter::Settings {
+    if !matches!(st.filter, Filter::Settings | Filter::Hundred) {
         let pages = ids.len().div_ceil(PER_PAGE).max(1);
         c.text(&i18n::fill(w.page, page + 1, pages), bw - pad - 240.0 * s, fy - 3.0 * s, 240.0 * s, 30.0 * s, 14.0 * s, 600, GREY, Align::Right);
     }
