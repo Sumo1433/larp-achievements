@@ -30,7 +30,8 @@ fn main() {
     p.apply(20, 100, 1796250000);
 
     let mut icons: HashMap<u32, Option<Image>> = HashMap::new();
-    let own = out.join("no-own-icons");
+    // optional fourth argument: a folder of icons named <id>.png, as get-icons.bat makes them
+    let own = args.get(3).map(PathBuf::from).unwrap_or_else(|| out.join("no-own-icons"));
     for id in pack.all_ids(p.items.keys().copied()) {
         icons.insert(id, pack.icon_path(&own, id).and_then(|f| achievements::icons::load(&f)));
     }
