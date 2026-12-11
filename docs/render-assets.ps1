@@ -32,10 +32,10 @@ function Save($Bmp,$G,[string]$Name) {
 foreach($social in @($false,$true)) {
  $height=if($social){640}else{720}
  $surface=Surface 1280 $height;$bmp=$surface[0];$g=$surface[1]
- Text $g 'SUMONOIR  /  V3' 70 92 18 '#F4C25B' $true
+ Text $g 'VERSION 3' 70 92 18 '#F4C25B' $true
  Draw $g (Join-Path $Preview 'logo.png') 72 155 86
- Text $g 'Achievements' 64 258 68 'White' $true
- Text $g 'for larp' 67 335 68 '#F4C25B' $true
+ Text $g 'SumoNoir' 64 258 68 'White' $true
+ Text $g 'Achievements' 67 335 68 '#F4C25B' $true
  Text $g 'Three themes. Your progress in the game.' 72 444 23 '#DDD9EA'
  Text $g 'WINDOWS    /    F11    /    100% CHECKLIST' 74 ($height-85) 16 '#C3BECE'
  $toastPreview=if(Test-Path -LiteralPath $EnglishPreview){$EnglishPreview}else{$Preview}
@@ -65,11 +65,11 @@ foreach($variant in @(@($Preview,''),@($EnglishPreview,'.en'))) {
   Text $g $titles[0] 62 108 19 $theme[4] $true
   Text $g $titles[1] 60 158 34 'White' $true
   Text $g $titles[2] 60 213 32 'White'
-  Text $g 'Achievements for larp' 63 284 21 '#CDC7DC'
+  Text $g 'SumoNoir Achievements' 63 284 21 '#CDC7DC'
   Text $g $(if($variant[1] -eq ''){'СПИСОК / ПЛАШКА ПРИ ПОЛУЧЕНИИ'}else{'LIST / UNLOCK NOTIFICATION'}) 64 329 13 $theme[4]
   Draw $g (Join-Path $variant[0] "raw/$($theme[0])-list.png") 530 86 1000
   Draw $g (Join-Path $variant[0] "raw/$($theme[0])-toast.png") 48 806 470
-  Text $g 'SumoNoir  /  v3' 66 972 16 '#CDC7DC'
+  Text $g 'Version 3' 66 972 16 '#CDC7DC'
   Save $bmp $g "$($theme[0])-showcase$($variant[1]).png"
   $animation=Join-Path $variant[0] "$($theme[0])-motion.png"
   if(Test-Path -LiteralPath $animation) {
