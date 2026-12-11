@@ -5,6 +5,7 @@ pub mod config;
 pub mod gfx;
 pub mod i18n;
 pub mod icons;
+pub mod input;
 pub mod pack;
 pub mod pe;
 pub mod progress;

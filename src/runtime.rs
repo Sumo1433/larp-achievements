@@ -2,6 +2,7 @@
 use crate::config::{self, Config};
 use crate::gfx::{Canvas, Image};
 use crate::i18n::{self, Lang};
+use crate::input::{self, Device, Pads, DOWN, LB, LEFT, RB, RIGHT, UP};
 use crate::pack::{self, Pack};
 use crate::progress::{self, Progress};
 use crate::ui::{self, Filter, ListState};
@@ -206,35 +207,6 @@ fn chime() -> Vec<u16> {
     w.chunks(2).map(|c| u16::from_le_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect()
 }
 
-struct Pad(Option<unsafe extern "system" fn(u32, *mut XINPUT_STATE) -> u32>);
-
-impl Pad {
-    fn new() -> Pad {
-        unsafe {
-            let m = LoadLibraryW(wide("xinput1_4.dll").as_ptr());
-            let f = if m.is_null() { std::ptr::null_mut() } else { GetProcAddress(m, c"XInputGetState".as_ptr().cast()) };
-            Pad((!f.is_null()).then(|| std::mem::transmute(f)))
-        }
-    }
-    fn buttons(&self) -> u16 {
-        let Some(get) = self.0 else { return 0 };
-        let mut all = 0;
-        for i in 0..4 {
-            let mut s = XINPUT_STATE::default();
-            if unsafe { get(i, &mut s) } == 0 {
-                all |= s.buttons;
-            }
-        }
-        all
-    }
-}
-
-const PAD_UP: u16 = 0x1;
-const PAD_DOWN: u16 = 0x2;
-const PAD_LEFT: u16 = 0x4;
-const PAD_RIGHT: u16 = 0x8;
-const PAD_LB: u16 = 0x100;
-const PAD_RB: u16 = 0x200;
 const TOAST_IN: f32 = 0.3;
 const TOAST_OUT: f32 = 0.45;
 
@@ -289,16 +261,16 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
     let mut quiet_until: Option<Instant> = None;
     let sound = chime();
 
-    let pad = Pad::new();
+    let mut pads = Pads::start();
     let mut game: HANDLE = std::ptr::null_mut();
     let mut last_find = Instant::now() - Duration::from_secs(10);
     let mut queue: VecDeque<u32> = VecDeque::new();
     let mut toast: Option<(Vec<u32>, usize, usize, Instant, f32)> = None;
-    let mut st = ListState { filter: Filter::All, page: 0, reveal_hidden: cfg.reveal_hidden, key: crate::config::key_name(cfg.key), pad: false };
+    let mut st = ListState { filter: Filter::All, page: 0, reveal_hidden: cfg.reveal_hidden, key: crate::config::key_name(cfg.key), device: Device::Keys };
     let mut list_open = false;
     let mut dirty = false;
     let mut prev_keys = [false; 4];
-    let mut prev_pad = 0u16;
+    let (mut prev_xbox, mut prev_ps) = (0u16, 0u16);
 
     loop {
         unsafe {
@@ -345,36 +317,40 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         let key = |vk: i32| unsafe { GetAsyncKeyState(vk) } as u16 & 0x8000 != 0;
         let keys = [focused && key(cfg.key as i32), focused && key(0x21), focused && key(0x22), focused && key(0x09)];
         let pressed = |i: usize| keys[i] && !prev_keys[i];
-        let b = if focused { pad.buttons() } else { 0 };
+        let (xbox, ps) = if focused { pads.buttons() } else { (0, 0) };
+        let b = xbox | ps;
+        let prev_pad = prev_xbox | prev_ps;
         let down = |mask: u16| b & mask == mask && prev_pad & mask != mask;
-        if pressed(0) || down(PAD_DOWN | PAD_LB | PAD_RB) {
+        if pressed(0) || down(DOWN | LB | RB) {
             list_open = !list_open;
             dirty = true;
         }
         if list_open {
             let count = ui::visible(&progress, &pack, st.filter).len();
-            if (pressed(1) || down(PAD_LEFT)) && st.page > 0 {
+            if (pressed(1) || down(LEFT)) && st.page > 0 {
                 st.page -= 1;
                 dirty = true;
             }
-            if (pressed(2) || down(PAD_RIGHT)) && st.page + 1 < ui::pages(count) {
+            if (pressed(2) || down(RIGHT)) && st.page + 1 < ui::pages(count) {
                 st.page += 1;
                 dirty = true;
             }
-            if pressed(3) || down(PAD_UP | PAD_LB | PAD_RB) {
+            if pressed(3) || down(UP | LB | RB) {
                 st.filter = st.filter.next();
                 st.page = 0;
                 dirty = true;
             }
         }
         // the footer follows the device used last
-        let pad_now = if b & !prev_pad != 0 { true } else if (0..4).any(pressed) { false } else { st.pad };
-        if pad_now != st.pad {
-            st.pad = pad_now;
+        let now_on = input::pressed_on(xbox & !prev_xbox, ps & !prev_ps)
+            .or((0..4).any(pressed).then_some(Device::Keys))
+            .unwrap_or(st.device);
+        if now_on != st.device {
+            st.device = now_on;
             dirty |= list_open;
         }
         prev_keys = keys;
-        prev_pad = b;
+        (prev_xbox, prev_ps) = (xbox, ps);
 
         // list
         match (list_open && focused, rect) {

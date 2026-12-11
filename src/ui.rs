@@ -2,6 +2,7 @@
 //! Everything here is plain drawing, so it renders the same in the game and in previews.
 use crate::gfx::{Align, Canvas, Image, Paint, Rgba};
 use crate::i18n::{self, Lang, Words};
+use crate::input::{self, Device};
 use crate::pack::Pack;
 use crate::progress::Progress;
 
@@ -172,8 +173,8 @@ pub struct ListState {
     pub reveal_hidden: bool,
     /// Name of the key that closes the list, for the hint.
     pub key: String,
-    /// The gamepad was used last: the footer shows its buttons.
-    pub pad: bool,
+    /// What was pressed last: the footer shows its buttons.
+    pub device: Device,
 }
 
 /// The name and description shown for `id`, keeping hidden ones secret while locked.
@@ -193,6 +194,52 @@ fn keycap(c: &mut Canvas, x: f32, y: f32, label: &str, s: f32) -> f32 {
     c.rrect_line(x, y, tw, 24.0 * s, 6.0 * s, 1.0 * s, LINE);
     c.text(label, x, y, tw, 24.0 * s, px, 700, WHITE, Align::Center);
     tw
+}
+
+/// A shoulder button (LB, L1), drawn as the pill it is on the pad.
+fn shoulder(c: &mut Canvas, x: f32, y: f32, label: &str, s: f32) -> f32 {
+    let px = 12.0 * s;
+    let tw = crate::text::width(label, px, 700) + 16.0 * s;
+    c.rrect(x, y + 2.0 * s, tw, 20.0 * s, 10.0 * s, TRACK);
+    c.rrect_line(x, y + 2.0 * s, tw, 20.0 * s, 10.0 * s, 1.0 * s, LINE);
+    c.text(label, x, y + 2.0 * s, tw, 20.0 * s, px, 700, WHITE, Align::Center);
+    tw
+}
+
+/// The d-pad with the arms in `lit` (`input::UP`...) bright.
+fn dpad(c: &mut Canvas, x: f32, y: f32, lit: u16, s: f32) -> f32 {
+    let (sz, arm) = (24.0 * s, 8.0 * s);
+    let (cx, cy) = (x + sz / 2.0, y + sz / 2.0);
+    c.rrect(cx - arm / 2.0, y, arm, sz, 2.0 * s, TRACK);
+    c.rrect(x, cy - arm / 2.0, sz, arm, 2.0 * s, TRACK);
+    let reach = sz / 2.0 - arm / 2.0;
+    for (bit, dx, dy) in [(input::UP, 0.0, -1.0), (input::DOWN, 0.0, 1.0), (input::LEFT, -1.0, 0.0), (input::RIGHT, 1.0, 0.0)] {
+        if lit & bit != 0 {
+            let (ax, ay) = (cx + dx * reach, cy + dy * reach);
+            c.rrect(ax - arm / 2.0 + 1.0 * s, ay - arm / 2.0 + 1.0 * s, arm - 2.0 * s, arm - 2.0 * s, 1.5 * s, WHITE);
+        }
+    }
+    sz
+}
+
+/// One footer hint: what to press, then what it does.
+enum Press<'a> {
+    Key(&'a str),
+    Shoulders(&'a str, &'a str),
+    Dpad(u16),
+}
+
+/// The hints for closing, turning pages and changing the filter on `device`.
+fn hints<'a>(device: Device, key: &'a str) -> [Vec<Press<'a>>; 3] {
+    let (l, r) = if device == Device::PlayStation { ("L1", "R1") } else { ("LB", "RB") };
+    match device {
+        Device::Keys => [vec![Press::Key(key)], vec![Press::Key("PgUp"), Press::Key("PgDn")], vec![Press::Key("Tab")]],
+        _ => [
+            vec![Press::Shoulders(l, r), Press::Dpad(input::DOWN)],
+            vec![Press::Dpad(input::LEFT | input::RIGHT)],
+            vec![Press::Shoulders(l, r), Press::Dpad(input::UP)],
+        ],
+    }
 }
 
 /// The list.
@@ -316,13 +363,19 @@ pub fn list<'a>(lang: Lang, pack: &Pack, p: &Progress, icons: &dyn Fn(u32) -> Op
     // footer: keys and page
     let fy = y0 + bh - pad - 30.0 * s;
     let mut kx = hx;
-    let hints = if st.pad {
-        [("LB + RB + \u{25BC}", w.hint_close), ("\u{25C0} / \u{25B6}", w.hint_pages), ("LB + RB + \u{25B2}", w.hint_filter)]
-    } else {
-        [(st.key.as_str(), w.hint_close), ("PgUp / PgDn", w.hint_pages), ("Tab", w.hint_filter)]
-    };
-    for (key, what) in hints {
-        kx += keycap(&mut c, kx, fy + 3.0 * s, key, s) + 8.0 * s;
+    for (presses, what) in hints(st.device, &st.key).into_iter().zip([w.hint_close, w.hint_pages, w.hint_filter]) {
+        let y = fy + 3.0 * s;
+        for p in presses {
+            kx += match p {
+                Press::Key(k) => keycap(&mut c, kx, y, k, s),
+                Press::Shoulders(l, r) => {
+                    let a = shoulder(&mut c, kx, y, l, s) + 4.0 * s;
+                    a + shoulder(&mut c, kx + a, y, r, s)
+                }
+                Press::Dpad(lit) => dpad(&mut c, kx, y, lit, s),
+            } + 5.0 * s;
+        }
+        kx += 3.0 * s;
         let tw = crate::text::width(what, 14.0 * s, 400);
         c.text(what, kx, fy, tw + 4.0 * s, 30.0 * s, 14.0 * s, 400, GREY, Align::Left);
         kx += tw + 26.0 * s;
@@ -371,7 +424,7 @@ mod tests {
     #[test]
     fn draws_without_a_pack_or_icons() {
         let p = Progress::new();
-        let st = ListState { filter: Filter::All, page: 3, reveal_hidden: false, key: "F11".into(), pad: false };
+        let st = ListState { filter: Filter::All, page: 3, reveal_hidden: false, key: "F11".into(), device: Device::Keys };
         let c = list(Lang::En, &Pack::default(), &p, &|_| None, &st, 0.6);
         assert!(c.w > 600 && c.h > 400);
         let t = toast(i18n::words(Lang::En), "Name", None, 0, 0, 1.0);

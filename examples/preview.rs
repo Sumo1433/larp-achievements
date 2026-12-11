@@ -8,6 +8,7 @@ fn main() {
     use achievements::gfx::{Canvas, Image};
     use achievements::i18n::{self, Lang};
     use achievements::progress::Progress;
+    use achievements::input::Device;
     use achievements::ui::{self, Filter, ListState};
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
@@ -72,12 +73,14 @@ fn main() {
     let (name, _, _) = ui::label(w, &pack, &p, 999, true);
     save(&ui::toast(w, &name, None, got, all.len(), 1.0), "toast-no-icon.png");
     for (file, filter, page) in [("list.png", Filter::All, 0), ("list-page3.png", Filter::All, 2), ("list-unlocked.png", Filter::Unlocked, 0)] {
-        let st = ListState { filter, page, reveal_hidden: false, key: "F11".into(), pad: false };
+        let st = ListState { filter, page, reveal_hidden: false, key: "F11".into(), device: Device::Keys };
         save(&ui::list(lang, &pack, &p, &icon, &st, 1.0), file);
     }
-    let st = ListState { filter: Filter::All, page: 0, reveal_hidden: false, key: "F11".into(), pad: true };
-    save(&ui::list(lang, &pack, &p, &icon, &st, 1.0), "list-pad.png");
-    let st = ListState { filter: Filter::All, page: 0, reveal_hidden: false, key: "F11".into(), pad: false };
+    for (file, device) in [("list-pad.png", Device::Xbox), ("list-ps.png", Device::PlayStation)] {
+        let st = ListState { filter: Filter::All, page: 0, reveal_hidden: false, key: "F11".into(), device };
+        save(&ui::list(lang, &pack, &p, &icon, &st, 1.0), file);
+    }
+    let st = ListState { filter: Filter::All, page: 0, reveal_hidden: false, key: "F11".into(), device: Device::Keys };
     save(&ui::list(lang, &achievements::pack::load(None, lang), &p, &|_| None, &st, 1.0), "list-no-pack.png");
 
     // the emblem alone, on transparency

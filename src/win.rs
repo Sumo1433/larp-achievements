@@ -93,6 +93,52 @@ pub struct MEMORY_BASIC_INFORMATION {
     pub kind: u32,
 }
 
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct GUID {
+    pub a: u32,
+    pub b: u16,
+    pub c: u16,
+    pub d: [u8; 8],
+}
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct HIDD_ATTRIBUTES {
+    pub size: u32,
+    pub vendor: u16,
+    pub product: u16,
+    pub version: u16,
+}
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct SP_DEVICE_INTERFACE_DATA {
+    pub size: u32,
+    pub class: GUID,
+    pub flags: u32,
+    pub reserved: usize,
+}
+
+pub const INVALID_HANDLE_VALUE: HANDLE = -1isize as HANDLE;
+pub const GENERIC_READ: u32 = 0x8000_0000;
+pub const GENERIC_WRITE: u32 = 0x4000_0000;
+pub const FILE_SHARE_READ: u32 = 1;
+pub const FILE_SHARE_WRITE: u32 = 2;
+pub const OPEN_EXISTING: u32 = 3;
+pub const DIGCF_PRESENT: u32 = 2;
+pub const DIGCF_DEVICEINTERFACE: u32 = 0x10;
+
+#[link(name = "hid")]
+extern "system" {
+    pub fn HidD_GetHidGuid(g: *mut GUID);
+    pub fn HidD_GetAttributes(h: HANDLE, a: *mut HIDD_ATTRIBUTES) -> u8;
+}
+#[link(name = "setupapi")]
+extern "system" {
+    pub fn SetupDiGetClassDevsW(g: *const GUID, e: *const u16, p: HANDLE, flags: u32) -> HANDLE;
+    pub fn SetupDiEnumDeviceInterfaces(set: HANDLE, info: *mut c_void, g: *const GUID, i: u32, d: *mut SP_DEVICE_INTERFACE_DATA) -> i32;
+    pub fn SetupDiGetDeviceInterfaceDetailW(set: HANDLE, d: *const SP_DEVICE_INTERFACE_DATA, detail: *mut c_void, size: u32, need: *mut u32, info: *mut c_void) -> i32;
+    pub fn SetupDiDestroyDeviceInfoList(set: HANDLE) -> i32;
+}
 #[link(name = "user32")]
 extern "system" {
     pub fn RegisterClassW(c: *const WNDCLASSW) -> u16;
@@ -150,6 +196,9 @@ extern "system" {
     pub fn VirtualQuery(a: *const c_void, info: *mut MEMORY_BASIC_INFORMATION, len: usize) -> usize;
     pub fn ReadProcessMemory(p: HANDLE, addr: *const c_void, buf: *mut c_void, size: usize, read: *mut usize) -> i32;
     pub fn FlushInstructionCache(p: HANDLE, addr: *const c_void, size: usize) -> i32;
+    pub fn CreateFileW(n: *const u16, access: u32, share: u32, sec: *mut c_void, disp: u32, flags: u32, t: HANDLE) -> HANDLE;
+    pub fn ReadFile(h: HANDLE, buf: *mut c_void, n: u32, got: *mut u32, ov: *mut c_void) -> i32;
+    pub fn CloseHandle(h: HANDLE) -> i32;
     pub fn GetUserPreferredUILanguages(flags: u32, count: *mut u32, buf: *mut u16, size: *mut u32) -> i32;
 }
 #[link(name = "winmm")]
