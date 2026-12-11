@@ -48,7 +48,7 @@ pub fn view(cfg: &Config, lang: Lang, sel: usize, note: &str) -> SettingsView {
                 Item::Size => (w.size, format!("{:.0}%", cfg.scale * 100.0), false),
                 Item::Sound => (w.sound, (if cfg.sound { w.on } else { w.off }).to_string(), false),
                 Item::Volume => (w.volume, format!("{}%", cfg.volume), false),
-                Item::Hidden => (w.hidden, (if cfg.reveal_hidden { w.show } else { w.hide }).to_string(), false),
+                Item::Hidden => (w.hidden, (if cfg.reveal_hidden { w.on } else { w.off }).to_string(), false),
                 Item::Key => (w.key, key_name(cfg.key), false),
                 Item::Reset => (w.reset, w.reset_do.to_string(), true),
                 Item::Restore => (w.restore, w.restore_do.to_string(), true),
@@ -87,6 +87,7 @@ pub fn change(cfg: &mut Config, item: Item, dir: i32) -> bool {
             let cur = key_name(cfg.key);
             let cur = KEYS.iter().copied().find(|k| *k == cur).unwrap_or("F11");
             cfg.key = key_code(step(&KEYS, cur, dir)).unwrap_or(cfg.key);
+            // a combination steps on from the default key
         }
         Item::Reset | Item::Restore => {}
     }

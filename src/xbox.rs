@@ -201,6 +201,8 @@ pub fn list<'a>(lang: Lang, pack: &Pack, p: &Progress, icons: &dyn Fn(u32) -> Op
             let (bx, by, bwid) = (tx, y + ch - 11.0 * s, cw - (tx - x) - 14.0 * s);
             c.rrect(bx, by, bwid, 4.0 * s, 2.0 * s, CHIP);
             c.rrect(bx, by, (bwid * e.pct as f32 / 100.0).max(4.0 * s), 4.0 * s, 2.0 * s, GREEN_LIGHT);
+            let t = crate::ui::progress_text(id, e.pct, lang);
+            c.text(&t, x + cw - 200.0 * s - 12.0 * s, y + 9.0 * s, 200.0 * s - right, 26.0 * s, 13.5 * s, 600, GREY, Align::Right);
         } else if done {
             let date = i18n::date(lang, e.unlocked_at);
             c.text(&date, x + cw - 200.0 * s - 12.0 * s, y + ch - 26.0 * s, 200.0 * s, 20.0 * s, 12.5 * s, 400, DIM, Align::Right);

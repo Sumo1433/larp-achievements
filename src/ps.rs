@@ -194,7 +194,7 @@ pub fn list<'a>(lang: Lang, pack: &Pack, p: &Progress, icons: &dyn Fn(u32) -> Op
         let sub = if done {
             i18n::date(lang, e.unlocked_at)
         } else if e.pct > 0 && !secret {
-            format!("{}%", e.pct)
+            crate::ui::progress_text(id, e.pct, lang)
         } else {
             String::new()
         };

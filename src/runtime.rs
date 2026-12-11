@@ -349,6 +349,9 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
     let mut sel = 0usize;
     let mut note = String::new();
     let mut armed: Option<(settings::Item, Instant)> = None;
+    // recording a new list key: what was pressed so far, whether the press that started it
+    // was let go, when it started
+    let mut capture: Option<(Vec<u8>, bool, Instant)> = None;
     let mut list_open = false;
     // after closing, the game keeps seeing nothing until the closing press is let go
     let mut release_guard = false;
@@ -404,7 +407,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         let key = |vk: i32| unsafe { GetAsyncKeyState(vk) } as u16 & 0x8000 != 0;
         let mut keys = [false; 11];
         for (i, vk) in VKS.iter().enumerate() {
-            keys[i] = focused && key(if i == 0 { cfg.key as i32 } else { *vk });
+            keys[i] = focused && if i == 0 { cfg.key.iter().filter(|k| **k != 0).all(|k| key(*k as i32)) } else { key(*vk) };
         }
         let pressed = |i: usize| keys[i] && !prev_keys[i];
         let (xbox, ps) = if focused { pads.buttons() } else { (0, 0) };
@@ -413,7 +416,51 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         let down = |mask: u16| b & mask == mask && prev_pad & mask != mask;
         let combo = down(DOWN | LB | RB);
         let mut toggled = false;
-        if pressed(0) || combo || (list_open && (pressed(1) || down(input::B))) {
+        if let Some((got, armed_keys, _)) = &mut capture {
+            let w = i18n::settings_words(lang);
+            // every key but mouse buttons, IME keys, Win and the left/right copies of Ctrl Shift Alt
+            let usable = |v: u8| !matches!(v, 0x01..=0x07 | 0x15..=0x1A | 0x5B | 0x5C | 0xA0..=0xA5 | 0xE5 | 0xE7 | 0xFF);
+            let held: Vec<u8> = (0x08u8..=0xFE).filter(|v| usable(*v) && focused && key(*v as i32)).collect();
+            if !*armed_keys {
+                *armed_keys = held.is_empty();
+            } else {
+                let before = got.len();
+                for v in held.iter() {
+                    if !got.contains(v) && got.len() < 3 {
+                        got.push(*v);
+                    }
+                }
+                let mut k = [0u8; 3];
+                k[..got.len()].copy_from_slice(got);
+                let k = config::order(k);
+                if got.len() != before {
+                    note = format!("{}   {}", w.key_press, config::key_name(k));
+                    dirty = true;
+                }
+                if held.is_empty() && !got.is_empty() {
+                    if got.as_slice() == [0x1B] {
+                        note.clear();
+                    } else if config::key_taken(k) {
+                        note = w.key_taken.to_string();
+                    } else {
+                        cfg.key = k;
+                        let _ = std::fs::write(&cfg_path, config::to_text(&cfg));
+                        st.key = config::key_name(k);
+                        log(&format!("list key set to {}", st.key));
+                        note.clear();
+                    }
+                    capture = None;
+                    dirty = true;
+                }
+            }
+            if capture.as_ref().is_some_and(|c| c.2.elapsed() > Duration::from_secs(10)) || down(input::B) {
+                capture = None;
+                note.clear();
+                dirty = true;
+            }
+            // the keys being recorded do nothing else
+            toggled = true;
+        } else if pressed(0) || combo || (list_open && (pressed(1) || down(input::B))) {
             list_open = !list_open;
             release_guard = !list_open;
             if list_open {
@@ -452,7 +499,9 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                     dirty = true;
                 }
                 let item = settings::ITEMS[sel];
-                if (left || right) && settings::change(&mut cfg, item, if left { -1 } else { 1 }) {
+                // Enter / A flips a switch like a button
+                let flip = matches!(item, settings::Item::Hidden | settings::Item::Sound) && (pressed(9) || down(input::A));
+                if (left || right || flip) && settings::change(&mut cfg, item, if left { -1 } else { 1 }) {
                     let _ = std::fs::write(&cfg_path, config::to_text(&cfg));
                     log(&format!("setting changed: {item:?}"));
                     lang = language(&cfg);
@@ -498,11 +547,18 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                             armed = Some((item, Instant::now()));
                             note = w.reset_ask.to_string();
                         }
+                        settings::Item::Key => {
+                            capture = Some((Vec::new(), false, Instant::now()));
+                            note = w.key_press.to_string();
+                        }
                         settings::Item::Restore => {
                             match last_backup(&dir).and_then(|p| read_text(&p).map(|t| (p, t))) {
                                 Some((p, t)) => {
                                     progress = Progress::from_text(&t);
                                     let _ = progress::save(&path, &progress);
+                                    // what the game sends next and the copy lacks is old news: taken quietly
+                                    first_run = true;
+                                    quiet_until = None;
                                     log(&format!("progress brought back from {}", p.display()));
                                     note = w.restore_done.to_string();
                                 }
@@ -534,6 +590,9 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
             st.device = now_on;
             dirty |= list_open;
         }
+        if !list_open {
+            capture = None;
+        }
         prev_keys = keys;
         (prev_xbox, prev_ps) = (xbox, ps);
 
@@ -554,7 +613,6 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         match (list_open && focused, rect) {
             (true, Some(r)) if dirty || skin::list_animating(cfg.theme, &st) => {
                 if dirty && st.filter == Filter::Hundred {
-                    let w = i18n::words(lang);
                     st.hundred = match crate::saves::newest(&save_roots()) {
                         Some((p, title, t)) => ui::HundredView {
                             percent: Some(p),
@@ -564,7 +622,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                         },
                         None => Default::default(),
                     };
-                    st.hundred.goals = crate::saves::goals(&pack, &progress, |id| ui::label(w, &pack, &progress, id, st.reveal_hidden).0);
+                    st.hundred.goals = crate::saves::checklist(&progress, lang);
                 }
                 let chh = (r.bottom - r.top) as f32;
                 let s = ((chh / 1080.0) * cfg.scale).clamp(0.6, 2.0).min(chh * 0.96 / 900.0);

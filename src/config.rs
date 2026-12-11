@@ -12,8 +12,8 @@ pub struct Config {
     pub scale: f32,
     /// Seconds the toast stays on screen.
     pub toast_seconds: f32,
-    /// Virtual key that opens and closes the list: F1 to F12.
-    pub key: u8,
+    /// Keys held together that open and close the list: up to three virtual keys, 0 for none.
+    pub key: Keys,
     pub theme: Theme,
     /// Where the toast shows; `Auto` is the theme's own place.
     pub place: Place,
@@ -29,7 +29,7 @@ impl Default for Config {
             sound: true,
             scale: 1.0,
             toast_seconds: 5.5,
-            key: 0x7A,
+            key: [0x7A, 0, 0],
             theme: Theme::Own,
             place: Place::Auto,
             volume: 80,
@@ -131,7 +131,8 @@ pub fn to_text(c: &Config) -> String {
          scale = {}\n\
          ; toast_seconds: how long the toast stays, 2 to 15\n\
          toast_seconds = {}\n\
-         ; key: opens and closes the list, F1 to F12 (larp takes F6, F7, F8, F9, F10)\n\
+         ; key: opens and closes the list: one key or up to three held together, like F11 or Ctrl+Shift+A\n\
+         ;      (larp takes F6, F7, F8, F9, F10)\n\
          key = {}\n",
         c.language,
         c.theme.tag(),
@@ -179,15 +180,103 @@ pub fn parse(text: &str) -> Config {
     c
 }
 
-/// `F1`..`F12` to its virtual key.
-pub fn key_code(name: &str) -> Option<u8> {
-    let n: u8 = name.trim().strip_prefix(['F', 'f'])?.parse().ok()?;
-    (1..=12).contains(&n).then(|| 0x6F + n)
+/// A key or keys held together: virtual keys, unused ones 0.
+pub type Keys = [u8; 3];
+
+/// Names of the keys the list can be bound to; others go by their number, like `0xE2`.
+const NAMES: [(u8, &str); 42] = [
+    (0x08, "Backspace"), (0x09, "Tab"), (0x0D, "Enter"), (0x10, "Shift"), (0x11, "Ctrl"), (0x12, "Alt"),
+    (0x13, "Pause"), (0x14, "CapsLock"), (0x1B, "Esc"), (0x20, "Space"), (0x21, "PgUp"), (0x22, "PgDn"),
+    (0x23, "End"), (0x24, "Home"), (0x25, "Left"), (0x26, "Up"), (0x27, "Right"), (0x28, "Down"),
+    (0x2D, "Insert"), (0x2E, "Delete"), (0x6A, "Num*"), (0x6B, "Num+"), (0x6D, "Num-"), (0x6E, "Num."),
+    (0x6F, "Num/"), (0x90, "NumLock"), (0x91, "ScrollLock"), (0xBA, ";"), (0xBB, "="), (0xBC, ","),
+    (0xBD, "-"), (0xBE, "."), (0xBF, "/"), (0xC0, "`"), (0xDB, "["), (0xDC, "\\"), (0xDD, "]"), (0xDE, "'"),
+    (0x5D, "Menu"), (0x2C, "PrintScreen"), (0x03, "Break"), (0x0C, "Clear"),
+];
+
+/// The name of one virtual key.
+pub fn vk_name(vk: u8) -> String {
+    match vk {
+        b'0'..=b'9' | b'A'..=b'Z' => (vk as char).to_string(),
+        0x60..=0x69 => format!("Num{}", vk - 0x60),
+        0x70..=0x87 => format!("F{}", vk - 0x6F),
+        _ => NAMES.iter().find(|n| n.0 == vk).map_or_else(|| format!("0x{vk:02X}"), |n| n.1.to_string()),
+    }
 }
 
-/// The name shown for a key from `key_code`.
-pub fn key_name(vk: u8) -> String {
-    format!("F{}", vk - 0x6F)
+fn vk_code(name: &str) -> Option<u8> {
+    let n = name.trim();
+    let up = n.to_ascii_uppercase();
+    if let [c] = up.as_bytes() {
+        if c.is_ascii_alphanumeric() {
+            return Some(*c);
+        }
+    }
+    if let Some(h) = up.strip_prefix("0X") {
+        return u8::from_str_radix(h, 16).ok().filter(|v| *v > 0);
+    }
+    if let Some(f) = up.strip_prefix('F').and_then(|f| f.parse::<u8>().ok()) {
+        return (1..=24).contains(&f).then(|| 0x6F + f);
+    }
+    if let Some(d) = up.strip_prefix("NUM").and_then(|d| d.parse::<u8>().ok()) {
+        return (d <= 9).then(|| 0x60 + d);
+    }
+    let alias = match up.as_str() {
+        "CONTROL" => "CTRL",
+        "ESCAPE" => "ESC",
+        "RETURN" => "ENTER",
+        "PAGEUP" => "PGUP",
+        "PAGEDOWN" => "PGDN",
+        _ => up.as_str(),
+    };
+    NAMES.iter().find(|x| x.1.eq_ignore_ascii_case(alias)).map(|x| x.0)
+}
+
+/// `F11` or `Ctrl+Shift+A` to its keys; `None` for an unknown name or more than three keys.
+pub fn key_code(text: &str) -> Option<Keys> {
+    // "+" alone or last is the key itself ("Ctrl++" does not happen: the plus key is "=")
+    let parts: Vec<&str> = text.split('+').map(str::trim).filter(|p| !p.is_empty()).collect();
+    if parts.is_empty() || parts.len() > 3 {
+        return None;
+    }
+    let mut k = [0u8; 3];
+    for (i, p) in parts.iter().enumerate() {
+        let v = vk_code(p)?;
+        if k.contains(&v) {
+            return None;
+        }
+        k[i] = v;
+    }
+    Some(order(k))
+}
+
+/// Ctrl, Shift and Alt first, then the rest as pressed.
+pub fn order(k: Keys) -> Keys {
+    let rank = |v: u8| match v {
+        0x11 => 0,
+        0x10 => 1,
+        0x12 => 2,
+        0 => 4,
+        _ => 3,
+    };
+    let mut k = k;
+    k.sort_by_key(|v| rank(*v));
+    k
+}
+
+/// The name shown for keys, like `Ctrl+Shift+A`.
+pub fn key_name(k: Keys) -> String {
+    k.iter().filter(|v| **v != 0).map(|v| vk_name(*v)).collect::<Vec<_>>().join("+")
+}
+
+/// Why keys cannot open the list: a single key the list or larp already uses.
+pub fn key_taken(k: Keys) -> bool {
+    let one: Vec<u8> = k.iter().copied().filter(|v| *v != 0).collect();
+    match one.as_slice() {
+        [] => true,
+        [v] => matches!(v, 0x08 | 0x09 | 0x0D | 0x10..=0x12 | 0x1B | 0x21 | 0x22 | 0x25..=0x28 | 0x75..=0x79),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -203,7 +292,7 @@ mod tests {
             sound: false,
             scale: 1.4,
             toast_seconds: 8.0,
-            key: 0x70,
+            key: [0x11, 0x10, b'A'],
             theme: Theme::PlayStation,
             place: Place::TopLeft,
             volume: 35,
@@ -218,10 +307,16 @@ mod tests {
         assert!(c.reveal_hidden && !c.sound);
         assert_eq!(c.scale, 2.0);
         assert_eq!(c.toast_seconds, 5.5);
-        assert_eq!(c.key, 0x7A);
-        assert_eq!(parse("key = f7").key, 0x76);
-        assert_eq!(parse("key = F13").key, 0x7A);
-        assert_eq!(key_name(0x70), "F1");
+        assert_eq!(c.key, [0x7A, 0, 0]);
+        assert_eq!(parse("key = f7").key, [0x76, 0, 0]);
+        assert_eq!(parse("key = F25").key, [0x7A, 0, 0]);
+        assert_eq!(parse("key = a + ctrl+ Shift").key, [0x11, 0x10, b'A']);
+        assert_eq!(parse("key = Ctrl+Alt+Shift+A").key, [0x7A, 0, 0]);
+        assert_eq!(parse("key = Ctrl+Ctrl").key, [0x7A, 0, 0]);
+        assert_eq!(key_name([0x12, 0xC0, 0]), "Alt+`");
+        assert_eq!(key_code("Num5+0xE2"), Some([0x65, 0xE2, 0]));
+        assert_eq!(key_name(key_code("Shift+\\").unwrap()), "Shift+\\");
+        assert!(key_taken([0x1B, 0, 0]) && key_taken([0x77, 0, 0]) && !key_taken([0x11, 0x1B, 0]) && !key_taken([0x7A, 0, 0]));
         let c = parse("theme = PlayStation\nplace = nowhere\nvolume = 400");
         assert_eq!((c.theme, c.place, c.volume), (Theme::PlayStation, Place::Auto, 100));
         assert_eq!(Place::Auto.grid(Theme::PlayStation), (2, 0));

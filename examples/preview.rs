@@ -85,7 +85,7 @@ fn main() {
             percent: Some(56.43),
             save: "Autosave".into(),
             when: i18n::date(lang, 1_765_400_000),
-            goals: achievements::saves::goals(&pack, &p, |id| ui::label(w, &pack, &p, id, false).0),
+            goals: achievements::saves::checklist(&p, lang),
         },
         // long after opening: everything at rest
         motion: ui::Motion { clock: 10.0, ..Default::default() },

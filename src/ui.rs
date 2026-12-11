@@ -203,8 +203,8 @@ pub struct Motion {
     pub from_sel: usize,
 }
 
-/// The 100% tab: the game's own completion from its newest save, and counters that the
-/// achievements' progress gives.
+/// The 100% tab: the game's own completion from its newest save, and its checklist with what
+/// the achievements tell about each line.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HundredView {
     /// Completion in percent, as the game's save menu shows it.
@@ -215,15 +215,28 @@ pub struct HundredView {
     pub goals: Vec<Goal>,
 }
 
-/// A counter: `have` of `need`, for the achievement `id`.
+/// A line of the game's 100% checklist.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Goal {
+    /// The achievement the count comes from (its icon), 0 when none.
     pub id: u32,
+    /// 0 Story & Tasks, 1 Exploration & Activities, 2 Discovery (`saves::group_name`).
+    pub group: u8,
     pub name: String,
-    pub have: u32,
+    /// What the achievements tell, `None` when the mod cannot read it.
+    pub have: Option<u32>,
     pub need: u32,
+    /// `have` is only a lower bound: the achievement it comes from stops counting earlier.
+    pub at_least: bool,
     /// Counted in dollars.
     pub money: bool,
+    /// Its share of the game's 100%, in percent.
+    pub weight: u8,
+}
+
+/// How far a locked achievement is: "41 / 100" when it counts something, else "41%".
+pub fn progress_text(id: u32, pct: u8, lang: Lang) -> String {
+    crate::saves::count_text(id, pct, lang).unwrap_or_else(|| format!("{pct}%"))
 }
 
 /// The name and description shown for `id`, keeping hidden ones secret while locked.
@@ -374,7 +387,7 @@ pub fn list<'a>(lang: Lang, pack: &Pack, p: &Progress, icons: &dyn Fn(u32) -> Op
         if done {
             c.text(&i18n::date(lang, e.unlocked_at), rx, ny, right, 26.0 * s, 13.5 * s, 600, GOLD.a(0.9), Align::Right);
         } else if e.pct > 0 && !secret {
-            c.text(&format!("{}%", e.pct), rx, ny, right, 26.0 * s, 15.0 * s, 700, GREY, Align::Right);
+            c.text(&progress_text(id, e.pct, lang), rx, ny, right, 26.0 * s, 15.0 * s, 700, GREY, Align::Right);
             let (bx, by, bwid) = (tx, y + ch - 12.0 * s, cw - (tx - x) - 16.0 * s);
             c.rrect(bx, by, bwid, 4.0 * s, 2.0 * s, TRACK);
             let fw = (bwid * e.pct as f32 / 100.0).max(4.0 * s);

@@ -304,33 +304,41 @@ pub fn hundred_body<'a>(
     if let Some(p) = v.percent {
         c.rrect(x, by, (w * p / 100.0).clamp(8.0 * s, w), 8.0 * s, 4.0 * s, pal.accent);
     }
-    // two columns of counters
-    let top = by + 26.0 * s;
-    let (gap, rh) = (10.0 * s, 52.0 * s);
-    let cw = (w - gap) / 2.0;
-    for (i, g) in v.goals.iter().enumerate() {
-        let gx = x + (i % 2) as f32 * (cw + gap);
-        let gy = top + (i / 2) as f32 * (rh + 6.0 * s);
-        if gy + rh > y + h - 30.0 * s {
-            break;
-        }
-        c.rrect(gx, gy, cw, rh, pal.round * s, pal.pick);
-        let isz = 38.0 * s;
-        if let Some(img) = icons(g.id) {
-            c.image(img, gx + 8.0 * s, gy + (rh - isz) / 2.0, isz, pal.round * s, g.have < g.need);
-        }
-        let tx = gx + 8.0 * s + isz + 12.0 * s;
-        let num = |n: u32| if g.money { format!("${n}") } else { n.to_string() };
-        let count = format!("{} / {}", num(g.have), num(g.need));
-        let cwid = crate::text::width(&count, 15.0 * s, 700) + 8.0 * s;
-        c.text(&g.name, tx, gy + 6.0 * s, cw - (tx - gx) - cwid - 12.0 * s, 24.0 * s, 15.0 * s, 600, pal.text, Align::Left);
-        c.text(&count, gx + cw - cwid - 12.0 * s, gy + 6.0 * s, cwid, 24.0 * s, 15.0 * s, 700, if g.have >= g.need { pal.accent } else { pal.sub }, Align::Right);
-        let (bx, bwid) = (tx, cw - (tx - gx) - 12.0 * s);
-        c.rrect(bx, gy + rh - 14.0 * s, bwid, 4.0 * s, 2.0 * s, pal.chip);
-        let f = if g.need > 0 { (g.have as f32 / g.need as f32).min(1.0) } else { 0.0 };
-        if f > 0.0 {
-            c.rrect(bx, gy + rh - 14.0 * s, (bwid * f).max(4.0 * s), 4.0 * s, 2.0 * s, pal.accent);
+    // the checklist: a column per group of the game's own checklist
+    let top = by + 24.0 * s;
+    let foot = y + h - 30.0 * s;
+    let gap = 16.0 * s;
+    let cw = (w - gap * 2.0) / 3.0;
+    let most = (0..3u8).map(|g| v.goals.iter().filter(|x| x.group == g).count()).max().unwrap_or(1).max(1);
+    let rh = ((foot - top - 30.0 * s) / most as f32).min(30.0 * s);
+    for group in 0..3u8 {
+        let gx = x + group as f32 * (cw + gap);
+        let lines: Vec<_> = v.goals.iter().filter(|g| g.group == group).collect();
+        let share: u32 = lines.iter().map(|g| g.weight as u32).sum();
+        c.text(crate::saves::group_name(group, lang), gx, top, cw - 50.0 * s, 24.0 * s, 15.0 * s, 700, pal.text, Align::Left);
+        c.text(&format!("{share}%"), gx + cw - 50.0 * s, top, 50.0 * s, 24.0 * s, 13.0 * s, 600, pal.sub, Align::Right);
+        for (i, g) in lines.iter().enumerate() {
+            let ry = top + 30.0 * s + i as f32 * rh;
+            let done = g.have.is_some_and(|n| n >= g.need);
+            let num = |n: u32| crate::saves::number(n, g.money, lang);
+            let count = match g.have {
+                Some(n) => format!("{}{} / {}", num(n), if g.at_least { "+" } else { "" }, num(g.need)),
+                None => format!("? / {}", num(g.need)),
+            };
+            let fs = (rh * 0.5).min(14.0 * s);
+            let cwid = crate::text::width(&count, fs, 600) + 6.0 * s;
+            let col = if done { pal.accent } else if g.have.is_some() { pal.text } else { pal.dim };
+            c.text(&g.name, gx, ry, cw - cwid - 6.0 * s, rh - 5.0 * s, fs, 400, col, Align::Left);
+            c.text(&count, gx + cw - cwid, ry, cwid, rh - 5.0 * s, fs, 600, col, Align::Right);
+            c.rrect(gx, ry + rh - 5.0 * s, cw, 2.0 * s, 1.0 * s, pal.chip);
+            if let Some(n) = g.have {
+                let f = (n as f32 / g.need.max(1) as f32).min(1.0);
+                if f > 0.0 {
+                    c.rrect(gx, ry + rh - 5.0 * s, (cw * f).max(2.0 * s), 2.0 * s, 1.0 * s, pal.accent);
+                }
+            }
         }
     }
+    let _ = icons;
     c.text(hw.note, x, y + h - 26.0 * s, w, 22.0 * s, 13.0 * s, 400, pal.dim, Align::Center);
 }

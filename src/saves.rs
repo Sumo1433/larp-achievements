@@ -3,7 +3,7 @@
 //!
 //! Header layout and checksum as found by GTA VI Save Tools (Twiggy4K, MIT): "ASAV", the save's
 //! title as UTF-16 at 0x28, completion as a float at 0x158, a checksum of the header at 0x160.
-use crate::pack::Pack;
+use crate::i18n::Lang;
 use crate::progress::Progress;
 use crate::ui::Goal;
 use std::path::{Path, PathBuf};
@@ -68,11 +68,13 @@ pub fn newest(roots: &[PathBuf]) -> Option<(f32, String, SystemTime)> {
     Some((pct, title, t))
 }
 
-/// Achievements that count something, and how much: (id, goal, in dollars).
-const GOALS: [(u32, u32, bool); 11] = [
+/// Achievements that count something: (id, goal, in dollars).
+const COUNTS: [(u32, u32, bool); 13] = [
     (14, 250, false),
+    (16, 42, false),
     (18, 20, false),
     (24, 8, false),
+    (27, 18, false),
     (29, 3, false),
     (30, 100, false),
     (31, 50, false),
@@ -83,15 +85,121 @@ const GOALS: [(u32, u32, bool); 11] = [
     (52, 100_000, true),
 ];
 
-/// The counters: the game reports each achievement's share done, so the count is that share of
-/// its goal (and stops at the goal).
-pub fn goals(pack: &Pack, p: &Progress, name: impl Fn(u32) -> String) -> Vec<Goal> {
-    GOALS
+/// How far a counting achievement is: (have, goal, in dollars). The game reports a share in
+/// whole percent, so `have` is that share of the goal, rounded down.
+pub fn count(id: u32, pct: u8) -> Option<(u32, u32, bool)> {
+    let &(_, need, money) = COUNTS.iter().find(|c| c.0 == id)?;
+    Some(((need as u64 * pct.min(100) as u64 / 100) as u32, need, money))
+}
+
+/// A number as the list shows it: digits grouped, dollars with their sign.
+pub fn number(n: u32, money: bool, lang: Lang) -> String {
+    let sep = if lang == Lang::En { ',' } else { ' ' };
+    let d = n.to_string();
+    let mut out = String::new();
+    for (i, c) in d.chars().enumerate() {
+        if i > 0 && (d.len() - i).is_multiple_of(3) && d.len() > 4 {
+            out.push(sep);
+        }
+        out.push(c);
+    }
+    if money { format!("${out}") } else { out }
+}
+
+/// "41 / 100" for an achievement that counts, while it is locked.
+pub fn count_text(id: u32, pct: u8, lang: Lang) -> Option<String> {
+    let (have, need, money) = count(id, pct)?;
+    Some(format!("{} / {}", number(have, money, lang), number(need, money, lang)))
+}
+
+/// Where a checklist line gets its count from.
+#[derive(Clone, Copy)]
+enum From {
+    /// Nothing the mod can read.
+    Unknown,
+    /// The chapter achievements, one per chapter.
+    Chapters,
+    /// A counting achievement (see `COUNTS`) that counts the same thing.
+    Ach(u32),
+}
+
+/// The game's own 100% checklist (Progress > Stats > 100% Completion): group, English and
+/// Russian name, goal, share of the 100%, in dollars, where its count comes from.
+/// Goals and shares as listed by GTABase.
+#[allow(clippy::type_complexity)]
+const CHECKLIST: [(u8, &str, &str, u32, u8, bool, From); 35] = [
+    (0, "Story chapters", "Главы сюжета", 5, 50, false, From::Chapters),
+    (0, "Optional tasks", "Дополнительные задания", 100, 6, false, From::Unknown),
+    (0, "Gang operations cleared", "Точки банд зачищены", 39, 3, false, From::Unknown),
+    (0, "Bank jobs", "Ограбления банков", 22, 2, false, From::Unknown),
+    (0, "Payday loan jobs", "Ограбления микрозаймов", 7, 2, false, From::Unknown),
+    (0, "Smash 'n' grabs", "Налёты на витрины", 34, 2, false, From::Unknown),
+    (0, "Stick ups", "Ограбления магазинов", 50, 2, false, From::Unknown),
+    (0, "Narcotics fenced", "Наркотики сбыты", 100_000, 2, true, From::Unknown),
+    (0, "Jewelry fenced", "Украшения сбыты", 100_000, 2, true, From::Unknown),
+    (0, "Marked bills fenced", "Меченые купюры отмыты", 250_000, 2, true, From::Ach(51)),
+    (0, "Vaults hit", "Хранилища вскрыты", 8, 2, false, From::Ach(39)),
+    (0, "Vehicles fenced", "Машины сбыты", 200_000, 2, true, From::Unknown),
+    (1, "Kenton sets", "Наборы Кентона", 5, 1, false, From::Unknown),
+    (1, "Collectible card sets", "Наборы карточек", 15, 1, false, From::Ach(29)),
+    (1, "WAiNK locations", "Места для WAiNK", 100, 1, false, From::Ach(30)),
+    (1, "Underwater discoveries", "Находки под водой", 33, 1, false, From::Unknown),
+    (1, "Magazines, books and comics", "Журналы, книги и комиксы", 30, 1, false, From::Unknown),
+    (1, "Meditation spots", "Места для медитации", 15, 1, false, From::Ach(27)),
+    (1, "Cocaine flamingos", "Кокаиновые фламинго", 100, 1, false, From::Unknown),
+    (1, "Unique playlists", "Особые плейлисты", 2, 1, false, From::Unknown),
+    (1, "Styles discovered", "Стили открыты", 70, 1, false, From::Unknown),
+    (1, "Unique races won", "Гонки выиграны", 30, 1, false, From::Ach(18)),
+    (1, "Race challenge golds", "Золото в гоночных испытаниях", 10, 1, false, From::Unknown),
+    (1, "Shooting range golds", "Золото в тирах", 42, 1, false, From::Ach(16)),
+    (1, "Video games played", "Видеоигры", 4, 1, false, From::Unknown),
+    (1, "Pool opponents beaten", "Соперники в бильярде", 5, 1, false, From::Unknown),
+    (1, "Mini golf courses", "Мини-гольф", 2, 1, false, From::Unknown),
+    (1, "Basketball hoops", "Баскетбольные кольца", 90, 1, false, From::Unknown),
+    (1, "Drone time trials", "Гонки дронов на время", 42, 1, false, From::Unknown),
+    (1, "Stunts", "Трюки", 300, 1, false, From::Ach(14)),
+    (1, "Challenges", "Испытания", 70, 1, false, From::Ach(31)),
+    (1, "Bret's target decks", "Мишени Брета", 15, 1, false, From::Unknown),
+    (2, "Vehicles scanned", "Машины отсканированы", 200, 1, false, From::Ach(34)),
+    (2, "Standard weapons found", "Обычное оружие найдено", 50, 1, false, From::Unknown),
+    (2, "Animals studied", "Животные изучены", 100, 1, false, From::Unknown),
+];
+
+/// The checklist's groups, as the game names them.
+pub fn group_name(group: u8, lang: Lang) -> &'static str {
+    let ru = matches!(lang, Lang::Ru);
+    match (group, ru) {
+        (0, false) => "Story & Tasks",
+        (0, true) => "Сюжет и задания",
+        (1, false) => "Exploration & Activities",
+        (1, true) => "Исследование и занятия",
+        (_, false) => "Discovery",
+        (_, true) => "Открытия",
+    }
+}
+
+/// Chapter 1 to 5: Paradise Lost, T**s Ass Drug Money, Vice City Baby, Top Of The World Ma, the final mission.
+const CHAPTERS: [u32; 5] = [2, 3, 4, 5, 6];
+
+/// The checklist with what the achievements tell about each line. A count the mod cannot read
+/// stays `None`; one that comes from an unlocked achievement whose goal is lower than the
+/// checklist's is a lower bound (`at_least`).
+pub fn checklist(p: &Progress, lang: Lang) -> Vec<Goal> {
+    CHECKLIST
         .iter()
-        .filter(|(id, _, _)| pack.ids.is_empty() || pack.ids.contains(id))
-        .map(|&(id, need, money)| {
-            let pct = p.get(id).pct.min(100);
-            Goal { id, name: name(id), have: (need as u64 * pct as u64 / 100) as u32, need, money }
+        .map(|&(group, en, ru, need, weight, money, from)| {
+            let (id, have, at_least) = match from {
+                From::Unknown => (0, None, false),
+                From::Chapters => (6, Some(CHAPTERS.iter().filter(|id| p.get(**id).unlocked()).count() as u32), false),
+                From::Ach(id) => {
+                    let e = p.get(id);
+                    let (have, goal, _) = count(id, e.pct).unwrap_or((0, need, money));
+                    // past its own goal the achievement says nothing more
+                    (id, Some(have.min(need)), e.unlocked() && goal < need)
+                }
+            };
+            let name = if matches!(lang, Lang::Ru) { ru } else { en }.to_string();
+            Goal { id, group, name, have, need, at_least, money, weight }
         })
         .collect()
 }
@@ -118,14 +226,29 @@ mod tests {
     }
 
     #[test]
-    fn counts_from_the_share() {
+    fn counts_and_checklist() {
         let mut p = Progress::new();
         p.apply(14, 36, 0);
         p.apply(51, 100, 0);
-        let g = goals(&Pack::default(), &p, |id| format!("#{id}"));
-        let stunts = g.iter().find(|g| g.id == 14).unwrap();
-        assert_eq!((stunts.have, stunts.need), (90, 250));
-        let money = g.iter().find(|g| g.id == 51).unwrap();
-        assert!(money.money && money.have == 250_000);
+        p.apply(2, 100, 0);
+        p.apply(3, 100, 0);
+        p.apply(30, 100, 0);
+        assert_eq!(count(14, 36), Some((90, 250, false)));
+        assert_eq!(count(20, 50), None);
+        assert_eq!(count_text(52, 18, Lang::En).as_deref(), Some("$18,000 / $100,000"));
+        assert_eq!(count_text(30, 41, Lang::Ru).as_deref(), Some("41 / 100"));
+        assert_eq!(number(5000, false, Lang::En), "5000");
+        let c = checklist(&p, Lang::En);
+        assert_eq!(c.iter().map(|g| g.weight as u32).sum::<u32>(), 100);
+        let get = |n: &str| c.iter().find(|g| g.name == n).unwrap().clone();
+        assert_eq!((get("Story chapters").have, get("Story chapters").need), (Some(2), 5));
+        let stunts = get("Stunts");
+        assert_eq!((stunts.have, stunts.need, stunts.at_least), (Some(90), 300, false));
+        p.apply(14, 100, 0);
+        let stunts = checklist(&p, Lang::En).into_iter().find(|g| g.name == "Stunts").unwrap();
+        assert_eq!((stunts.have, stunts.at_least), (Some(250), true));
+        let w = get("WAiNK locations");
+        assert_eq!((w.have, w.at_least), (Some(100), false));
+        assert_eq!(get("Bank jobs").have, None);
     }
 }
