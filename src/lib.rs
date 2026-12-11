@@ -13,6 +13,8 @@ pub mod text;
 pub mod ui;
 
 #[cfg(windows)]
+pub mod block;
+#[cfg(windows)]
 pub mod hook;
 #[cfg(windows)]
 pub mod runtime;

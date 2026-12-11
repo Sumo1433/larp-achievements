@@ -56,13 +56,13 @@ unsafe extern "system" fn set_body_string(call: *mut c_void, body: *const c_char
     next(call, body)
 }
 
-struct Module {
-    base: usize,
-    name: String,
-    path: PathBuf,
+pub(crate) struct Module {
+    pub base: usize,
+    pub name: String,
+    pub path: PathBuf,
 }
 
-fn modules() -> Vec<Module> {
+pub(crate) fn modules() -> Vec<Module> {
     let mut handles = vec![std::ptr::null_mut::<c_void>(); 2048];
     let mut needed = 0u32;
     let mut out = Vec::new();
@@ -159,14 +159,14 @@ fn from_game_file(log: &dyn Fn(&str), checked: &mut HashSet<PathBuf>) -> Option<
 }
 
 /// What a slot leads to: libHttpClient's own export, or something else (another mod).
-fn target_is_export(addr: usize, name: &str) -> bool {
+pub(crate) fn target_is_export(addr: usize, name: &str) -> bool {
     let Some(r) = region(addr) else { return false };
     let base = r.allocation_base;
     let mem = move |rva: u32, len: usize| read_memory(base + rva as usize, len);
     pe::export_rva(&mem, name).is_some_and(|rva| base + rva as usize == addr)
 }
 
-unsafe fn swap(slot: usize, hook: usize) -> Option<usize> {
+pub(crate) unsafe fn swap(slot: usize, hook: usize) -> Option<usize> {
     let p = slot as *mut usize;
     let mut old = 0u32;
     if VirtualProtect(p.cast(), 8, 0x04, &mut old) == 0 {

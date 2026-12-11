@@ -238,7 +238,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
     // settings
     let cfg_path = dir.join("config.ini");
     if !cfg_path.exists() {
-        let _ = std::fs::write(&cfg_path, config::DEFAULT_TEXT);
+        let _ = std::fs::write(&cfg_path, config::to_text(&Config::default()));
     }
     let cfg = read_text(&cfg_path).map(|t| config::parse(&t)).unwrap_or_default();
     let lang = language(&cfg);
@@ -352,6 +352,8 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         prev_keys = keys;
         (prev_xbox, prev_ps) = (xbox, ps);
 
+        crate::block::set(list_open && focused);
+
         // list
         match (list_open && focused, rect) {
             (true, Some(r)) if dirty => {
@@ -447,6 +449,7 @@ pub fn start(hook: bool) {
     let _ = TX.set(Mutex::new(tx.clone()));
     if hook {
         std::thread::spawn(move || crate::hook::install(tx, &log));
+        std::thread::spawn(|| crate::block::install(&log));
     }
     std::thread::spawn(move || ui(rx, dir));
 }
