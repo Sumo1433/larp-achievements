@@ -5,7 +5,7 @@ edition = "2021"
 authors = ["SumoNoir (Sumo1433)"]
 license = "MIT"
 description = "SumoNoir Achievements: unlock notifications, a progress list and the 100% checklist, drawn over the game"
-repository = "https://github.com/Sumo1433/larp-achievements"
+repository = "https://github.com/Sumo1433/SumoNoir-Achievements"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
