@@ -94,7 +94,8 @@ fn find_slots(log: &dyn Fn(&str), checked: &mut HashSet<PathBuf>) -> Option<(Mod
     let rank = |m: &Module| {
         let n = m.name.to_ascii_lowercase();
         let system = m.path.to_string_lossy().to_ascii_lowercase().contains("\\windows\\");
-        if n.starts_with("larp-image-") {
+        // larp and its forks map the game as larp-image-…, bogdy as bogdy-image-…
+        if n.contains("-image-") {
             0
         } else if n.starts_with("game_") || n.ends_with(".exe") {
             1
@@ -132,10 +133,13 @@ fn find_slots(log: &dyn Fn(&str), checked: &mut HashSet<PathBuf>) -> Option<(Mod
 }
 
 /// larp maps the game at its own RVAs: when the mapped image's headers cannot be read, the
-/// game's executable on disk (in `LARP_GAME_DIR` or the current folder) gives the same slots.
+/// game's executable on disk (in `LARP_GAME_DIR`, `BOGDY_GAME_DIR`, `VICTORY_GAME_DIR`, the command line or the current folder) gives the same slots.
 fn from_game_file(log: &dyn Fn(&str), checked: &mut HashSet<PathBuf>) -> Option<(Module, [usize; 2])> {
-    let image = modules().into_iter().find(|m| m.name.to_ascii_lowercase().starts_with("larp-image-"))?;
-    let dirs = [std::env::var_os("LARP_GAME_DIR").map(PathBuf::from), std::env::current_dir().ok()];
+    let image = modules().into_iter().find(|m| m.name.to_ascii_lowercase().contains("-image-"))?;
+    let var = |k| std::env::var_os(k).map(PathBuf::from);
+    // `run <game.exe>`: the folder of the game named on the command line, for launchers that set no variable
+    let named = std::env::args_os().skip(1).map(PathBuf::from).find(|p| p.is_file()).and_then(|p| p.parent().map(PathBuf::from));
+    let dirs = [var("LARP_GAME_DIR"), var("BOGDY_GAME_DIR"), var("VICTORY_GAME_DIR"), named, std::env::current_dir().ok()];
     for dir in dirs.into_iter().flatten() {
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let p = e.path();
