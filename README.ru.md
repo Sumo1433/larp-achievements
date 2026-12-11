@@ -83,6 +83,22 @@
 
 На картинках настоящий вид мода с примерным прогрессом. Фон нарисован отдельно.
 
+### Скриншоты из игры
+
+Сняты в larp 1.3.0 на настоящем сохранении, рядом в `mods` лежит CptnTrainer.
+
+| Своя | Вкладка «100%» |
+|---|---|
+| ![Своя тема: список в игре](docs/game/own-list.jpg) | ![Вкладка «100%» в игре](docs/game/hundred.jpg) |
+
+| В духе Xbox | В духе PlayStation |
+|---|---|
+| ![В духе Xbox: список в игре](docs/game/xbox-list.jpg) | ![В духе PlayStation: список в игре](docs/game/playstation-list.jpg) |
+
+| Своя | В духе Xbox | В духе PlayStation |
+|---|---|---|
+| ![Своя тема: плашка в игре](docs/game/own-toast.jpg) | ![В духе Xbox: плашка в игре](docs/game/xbox-toast.jpg) | ![В духе PlayStation: плашка в игре](docs/game/playstation-toast.jpg) |
+
 ## 100% прохождения
 
 ![Вкладка «100%»: процент из сохранения и чек-лист в трёх группах](docs/hundred.png)

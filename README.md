@@ -83,6 +83,22 @@ The Xbox and PlayStation themes are the mod's own drawings in the spirit of thos
 
 The pictures are real renders of the mod with sample progress. The background is an illustration.
 
+### Screenshots from the game
+
+Taken in larp 1.3.0 with a real save, CptnTrainer in the same `mods` folder.
+
+| Own | 100% tab |
+|---|---|
+| ![Own theme: the list in the game](docs/game/own-list.jpg) | ![The 100% tab in the game](docs/game/hundred.jpg) |
+
+| Xbox style | PlayStation style |
+|---|---|
+| ![Xbox style: the list in the game](docs/game/xbox-list.jpg) | ![PlayStation style: the list in the game](docs/game/playstation-list.jpg) |
+
+| Own | Xbox style | PlayStation style |
+|---|---|---|
+| ![Own theme: a notification in the game](docs/game/own-toast.jpg) | ![Xbox style: a notification in the game](docs/game/xbox-toast.jpg) | ![PlayStation style: a notification in the game](docs/game/playstation-toast.jpg) |
+
 ## 100% completion
 
 ![The 100% tab: completion from the save and the checklist in three groups](docs/hundred.en.png)
