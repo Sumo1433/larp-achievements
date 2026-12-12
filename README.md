@@ -3,7 +3,7 @@
   <h1>SumoNoir Achievements</h1>
   <p>Unlock notifications, a progress list and the game's 100% checklist, right in the game.</p>
   <p>
-    <a href="https://github.com/Sumo1433/SumoNoir-Achievements/releases"><img src="https://img.shields.io/badge/version-3.0.0-b88cf0" alt="Version 3.0.0"></a>
+    <a href="https://github.com/Sumo1433/SumoNoir-Achievements/releases"><img src="https://img.shields.io/badge/version-3.1.0-b88cf0" alt="Version 3.1.0"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e8bc62" alt="License: MIT"></a>
     <img src="https://img.shields.io/badge/platform-Windows-648ed6" alt="Platform: Windows">
   </p>
@@ -19,6 +19,7 @@ A Windows mod by **SumoNoir** for the PC ports of GTA VI that load mods from a `
 | **1.0** | The idea: Xbox-style unlock notifications and a progress list, with the achievement icons built into the DLL. |
 | **2.0 and 2.1** | Playing it safe: no game art or text inside the DLL any more. Names come as a separate pack, icons are an optional download, the mod got a look of its own. 2.1 keeps its data next to the game's saves. |
 | **3.0** | The project opens up: three themes with animation, PlayStation controllers, settings in the game, your own keys and buttons, a 100% tab with the game's checklist, and everything in one DLL again: names, descriptions and icons. |
+| **3.1** | The 100% tab reads the game itself: every checklist line has its count, and the share at the top is the loaded game's. Tabs switch smoothly. |
 
 The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -103,16 +104,16 @@ Taken in larp 1.3.0 with a real save, CptnTrainer in the same `mods` folder.
 
 ![The 100% tab: completion from the save and the checklist in three groups](docs/hundred.en.png)
 
-The big number is the completion share from **the game's newest save**, the same one the game shows. It is not the same as the share of achievements in the header.
+The big number is the real completion share of **the game you have loaded**, read from the running game and marked "Now in the game". The load menu shows the story share instead, so the two can differ. When the game cannot be read, the number comes from the newest save. It is not the share of achievements in the header.
 
-Below it is the game's own checklist in its three groups: Story & Tasks, Exploration & Activities, and Discovery, 35 lines in all. Each group shows its share of the 100%. Done lines get a check mark.
+Below it is the game's own checklist in its three groups: Story & Tasks, Exploration & Activities, and Discovery, 35 lines in all. Each group shows its share of the 100%. Done lines get a check mark. The counts come from the game's own stats, so lines with no achievement behind them have a count too.
 
 | You see | It means |
 |---|---|
-| `41 / 100` | The mod knows the count and the goal |
-| `50+ / 70` | At least 50: the achievement that counts it stops at 50 |
-| `? / 100` | The mod cannot read this count yet |
-| `?` instead of the big number | No game save was found |
+| `41 / 100` | The count and the goal |
+| `50+ / 70` | Only when the game's stats cannot be read: at least 50, the achievement that counts it stops at 50 |
+| `? / 100` | Only when the game's stats cannot be read: nothing else tells this count |
+| `?` instead of the big number | Neither the game nor a save could be read |
 
 Counts come from the achievements' progress, so a few lines are known and the rest show `?`. Locked achievements that count something show it too, like `90 / 250` stunts. The checklist goals and shares are from [GTABase](https://www.gtabase.com/articles/gta-6/gta-6-100-completion-guide-interactive-checklist).
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.1.0 (December 2026)
 
 - 100% tab: every line of the checklist now comes from the game's own stats while it runs, so the lines with no achievement show their count too (underwater discoveries, animals, standard weapons and the rest), and counts go on past an achievement's goal up to the checklist's.
 - 100% tab: the share at the top is the loaded game's real total, marked "Now in the game". Before it came from the newest save file, which is not the loaded one after loading an older save.
