@@ -366,8 +366,12 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
     const VKS: [i32; 11] = [0, 0x1B, 0x21, 0x22, 0x09, 0x25, 0x26, 0x27, 0x28, 0x0D, 0x10];
     let mut prev_keys = [false; 11];
     let (mut prev_xbox, mut prev_ps) = (0u16, 0u16);
+    // the checklist from the game's stats (`stats::live`) and when it was last asked for
+    let mut live: HashMap<u32, f32> = HashMap::new();
+    let mut live_read = Instant::now() - Duration::from_secs(10);
 
     loop {
+        let frame = Instant::now();
         unsafe {
             let mut m: MSG = std::mem::zeroed();
             while PeekMessageW(&mut m, std::ptr::null_mut(), 0, 0, 1) != 0 {
@@ -401,6 +405,14 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
             if let Err(e) = progress::save(&path, &progress) {
                 log(&format!("could not save progress: {e}"));
             }
+            dirty = true;
+        }
+
+        if let Some(s) = crate::stats::live::take() {
+            if !s.is_empty() || !live.is_empty() {
+                log(&format!("checklist from the game's stats: {} lines", s.len()));
+            }
+            live = s;
             dirty = true;
         }
 
@@ -646,13 +658,15 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
 
         // what the themes animate from
         let shown = (Some(st.filter), st.page, sel);
+        let now = opened.elapsed().as_secs_f32();
         if list_open && shown != (st.motion.from_filter, st.motion.from_page, st.motion.from_sel) {
             if st.motion.from_filter.is_some() {
-                st.motion.changed_at = st.motion.clock;
+                // from this frame on, not the last one: else the first frame already shows half the move
+                st.motion.changed_at = now;
             }
             (st.motion.from_filter, st.motion.from_page, st.motion.from_sel) = shown;
         }
-        st.motion.clock = opened.elapsed().as_secs_f32();
+        st.motion.clock = now;
 
         release_guard &= b != 0 || keys.iter().any(|k| *k);
         crate::block::set((list_open || release_guard) && focused);
@@ -664,13 +678,23 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                     st.hundred = match crate::saves::newest(&save_roots()) {
                         Some((p, title, t)) => ui::HundredView {
                             percent: Some(p),
+                            live: false,
                             save: title,
                             when: i18n::date(lang, t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())),
                             goals: vec![],
                         },
                         None => Default::default(),
                     };
-                    st.hundred.goals = crate::saves::checklist(&progress, lang);
+                    // the game's own stats, read again at most every two seconds
+                    if live_read.elapsed() >= Duration::from_secs(2) {
+                        crate::stats::live::request(&crate::saves::QUALIFIERS);
+                        live_read = Instant::now();
+                    }
+                    st.hundred.goals = crate::saves::checklist(&progress, lang, &live);
+                    // the game's own total (qualifier 0) beats the newest save, which may not be the loaded one
+                    if let Some(p) = live.get(&0) {
+                        (st.hundred.percent, st.hundred.live) = (Some(*p), true);
+                    }
                 }
                 let chh = (r.bottom - r.top) as f32;
                 let s = ((chh / 1080.0) * cfg.scale).clamp(0.6, 2.0).min(chh * 0.96 / 900.0);
@@ -680,10 +704,15 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                     icons.get(&pack, id);
                 }
                 let cache = &icons.cache;
+                let t_draw = Instant::now();
                 let c: Canvas = skin::list(cfg.theme, lang, &pack, &progress, &|id| cache.get(&id).and_then(Option::as_ref), &st, s);
                 let x = r.left + (r.right - r.left - c.w as i32) / 2;
                 let y = r.top + (r.bottom - r.top - c.h as i32) / 2;
                 present(list_win, toast_win, &c.bgra(), c.w, c.h, (x, y), 255);
+                // a new tab or page is drawn whole first (up to 0.2 s): its move starts once it shows
+                if st.motion.changed_at == now {
+                    st.motion.changed_at += t_draw.elapsed().as_secs_f32();
+                }
                 dirty = false;
             }
             (true, Some(_)) => {}
@@ -758,7 +787,10 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
             }
         }
 
-        std::thread::sleep(Duration::from_millis(if toast.is_some() { 16 } else { 40 }));
+        // 60 frames a second while something moves (drawing time counted in), otherwise 25
+        let moving = toast.is_some() || (list_open && st.motion.moving());
+        let frame_time = Duration::from_millis(if moving { 16 } else { 40 });
+        std::thread::sleep(frame_time.saturating_sub(frame.elapsed()));
     }
 }
 

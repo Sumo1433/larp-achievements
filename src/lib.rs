@@ -18,6 +18,7 @@ pub mod saves;
 pub mod settings;
 pub mod ps;
 pub mod skin;
+pub mod stats;
 pub mod text;
 pub mod ui;
 pub mod xbox;

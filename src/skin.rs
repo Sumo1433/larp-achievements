@@ -1203,7 +1203,9 @@ pub fn hundred_body<'a>(
         pal.text,
         Align::Left,
     );
-    let sub = if v.percent.is_some() {
+    let sub = if v.live {
+        hw.live.to_string()
+    } else if v.percent.is_some() {
         crate::i18n::fill(hw.from_save, &v.save, &v.when)
     } else {
         hw.no_save.to_string()

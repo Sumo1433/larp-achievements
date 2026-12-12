@@ -104,6 +104,24 @@ struct Rows {
     previous: Option<std::sync::Arc<Canvas>>,
 }
 
+/// `f(0..n)` worked out on a few threads: a moving list frame is a million pixels.
+fn par_map<T: Send + Copy + Default>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let mut out = vec![T::default(); n];
+    let threads = std::thread::available_parallelism().map_or(1, |t| t.get()).clamp(1, 8);
+    let chunk = n.div_ceil(threads).max(1);
+    std::thread::scope(|scope| {
+        for (k, part) in out.chunks_mut(chunk).enumerate() {
+            let f = &f;
+            scope.spawn(move || {
+                for (j, v) in part.iter_mut().enumerate() {
+                    *v = f(k * chunk + j);
+                }
+            });
+        }
+    });
+    out
+}
+
 /// Signed distance from (px, py) to a rounded rectangle; negative inside.
 fn rrect_sd(px: f32, py: f32, x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
     let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
@@ -206,12 +224,25 @@ impl Canvas {
         }
     }
 
+    /// The pixel at `i`, patch or not.
+    fn patched(&self, i: usize) -> [f32; 4] {
+        self.patches.binary_search_by_key(&i, |p| p.0).map_or(self.px[i], |k| self.patches[k].1)
+    }
+
     fn sample(&self, x: usize, y: usize) -> [f32; 4] {
+        self.sample_by(x, y, |i| self.patched(i), |old, x, y| old.output_pixel(x, y))
+    }
+
+    /// `sample` with the pixels (`base`) and the previous surface (`prev`) looked up as given.
+    fn sample_by(
+        &self,
+        x: usize,
+        y: usize,
+        base: impl Fn(usize) -> [f32; 4],
+        prev: impl Fn(&Canvas, usize, usize) -> [f32; 4],
+    ) -> [f32; 4] {
         let i = y * self.w + x;
-        let mut p = self
-            .patches
-            .binary_search_by_key(&i, |p| p.0)
-            .map_or(self.px[i], |k| self.patches[k].1);
+        let mut p = base(i);
         if let (Some(rows), Some(bg)) = (&self.rows, &self.underlay) {
             let row = ((y as f32 - rows.y + 1.0) / rows.step).floor();
             let col = ((x as f32 - rows.x + 1.0) / (rows.w + rows.gap)).floor();
@@ -226,19 +257,16 @@ impl Canvas {
                     let top = rows.y + row * rows.step;
                     if (y as f32) < top + rows.step {
                         let sy = y as f32 - (1.0 - t) * 12.0;
-                        let backdrop = rows.previous.as_ref().map_or(bg[i], |old| {
-                            old.output_pixel(x.min(old.w - 1), y.min(old.h - 1))
-                        });
+                        let backdrop = rows
+                            .previous
+                            .as_ref()
+                            .map_or(bg[i], |old| prev(old, x.min(old.w - 1), y.min(old.h - 1)));
                         p = backdrop;
                         if sy >= top - 1.0
                             && sy < top + rows.h + 1.0
                             && (x as f32) < rows.x + col * (rows.w + rows.gap) + rows.w + 1.0
                         {
-                            let si = sy as usize * self.w + x;
-                            let src = self
-                                .patches
-                                .binary_search_by_key(&si, |p| p.0)
-                                .map_or(self.px[si], |k| self.patches[k].1);
+                            let src = base(sy as usize * self.w + x);
                             p = std::array::from_fn(|k| src[k] * t + backdrop[k] * (1.0 - t));
                         }
                     }
@@ -259,6 +287,36 @@ impl Canvas {
         } else {
             self.sample(x, y)
         }
+    }
+
+    /// Every pixel as `output_pixel` gives it, worked out in a few passes instead of a lookup
+    /// in the patches for each (a list frame in motion went from 150 ms to a few).
+    fn resolved(&self) -> Vec<[f32; 4]> {
+        let mut flat = self.px.as_ref().clone();
+        for (i, v) in &self.patches {
+            flat[*i] = *v;
+        }
+        let sampled = match &self.rows {
+            Some(rows) => {
+                let old = rows.previous.as_ref().map(|o| (o.resolved(), o.w));
+                par_map(self.w * self.h, |i| {
+                    self.sample_by(i % self.w, i / self.w, |k| flat[k], |_, x, y| {
+                        old.as_ref().map_or([0.0; 4], |(px, w)| px[y * w + x])
+                    })
+                })
+            }
+            None => flat,
+        };
+        let Some(e) = self.entrance else { return sampled };
+        par_map(self.w * self.h, |i| {
+            let (x, y) = (i % self.w, i / self.w);
+            let fx = (x as f32 - e.dx - self.w as f32 * 0.5) / e.scale + self.w as f32 * 0.5;
+            let fy = (y as f32 - e.dy - self.h as f32 * 0.5) / e.scale + self.h as f32 * 0.5;
+            if fx < 0.0 || fy < 0.0 || fx >= self.w as f32 || fy >= self.h as f32 {
+                return [0.0; 4];
+            }
+            sampled[fy as usize * self.w + fx as usize].map(|v| v * e.alpha)
+        })
     }
 
     pub fn finish_patches(&mut self) {
@@ -621,13 +679,9 @@ impl Canvas {
     /// Premultiplied BGRA, as `UpdateLayeredWindow` takes it.
     pub fn bgra(&self) -> Vec<u32> {
         if self.entrance.is_some() || self.rows.is_some() {
-            return (0..self.w * self.h)
-                .map(|i| {
-                    let p = self.output_pixel(i % self.w, i / self.w);
-                    let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
-                    q(p[3]) << 24 | q(p[0]) << 16 | q(p[1]) << 8 | q(p[2])
-                })
-                .collect();
+            let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+            let r = self.resolved();
+            return par_map(r.len(), |i| q(r[i][3]) << 24 | q(r[i][0]) << 16 | q(r[i][1]) << 8 | q(r[i][2]));
         }
         let mut patches = self.patches.iter().peekable();
         self.px
@@ -649,8 +703,7 @@ impl Canvas {
     pub fn rgba(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.w * self.h * 4);
         if self.entrance.is_some() || self.rows.is_some() {
-            for i in 0..self.w * self.h {
-                let p = self.output_pixel(i % self.w, i / self.w);
+            for p in self.resolved() {
                 let un = |v: f32| {
                     if p[3] > 0.0 {
                         (v / p[3]).clamp(0.0, 1.0)
@@ -700,6 +753,40 @@ impl Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolved_matches_each_pixel() {
+        use crate::config::{Config, Theme};
+        use crate::i18n::Lang;
+        use crate::ui::{Filter, ListState, Motion};
+        let lang = Lang::En;
+        let pack = crate::pack::load(None, lang);
+        let p = crate::progress::Progress::from_text("1 100 1796100000\n14 36 0\n");
+        let state = |filter, motion| ListState {
+            filter,
+            page: 0,
+            reveal_hidden: false,
+            key: "F11".into(),
+            device: Default::default(),
+            settings: crate::settings::view(&Config::default(), lang, 2, "", false),
+            hundred: Default::default(),
+            motion,
+        };
+        for theme in [Theme::Own, Theme::Xbox, Theme::PlayStation] {
+            let _ = crate::skin::list(theme, lang, &pack, &p, &|_| None, &state(Filter::All, Motion { clock: 5.0, ..Default::default() }), 0.5);
+            // a tab switch under way, and the list coming in
+            let switching = Motion { clock: 5.05, changed_at: 5.0, from_filter: Some(Filter::All), ..Default::default() };
+            let opening = Motion { clock: 0.1, ..Default::default() };
+            for motion in [switching, opening] {
+                let c = crate::skin::list(theme, lang, &pack, &p, &|_| None, &state(Filter::Locked, motion), 0.5);
+                assert!(c.rows.is_some() || c.entrance.is_some());
+                let r = c.resolved();
+                for (i, px) in r.iter().enumerate() {
+                    assert_eq!(*px, c.output_pixel(i % c.w, i / c.w), "{theme:?} pixel {i}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn shapes_cover_what_they_should() {

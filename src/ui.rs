@@ -316,12 +316,22 @@ pub struct Motion {
     pub from_sel: usize,
 }
 
+impl Motion {
+    /// Whether the list is still opening or changing (every theme's moves end within 0.6 s).
+    pub fn moving(&self) -> bool {
+        self.clock < 0.6 || self.clock - self.changed_at < 0.6
+    }
+}
+
 /// The 100% tab: the game's own completion from its newest save, and its checklist with what
 /// the achievements tell about each line.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HundredView {
-    /// Completion in percent, as the game's save menu shows it.
+    /// Completion in percent: the running game's own total (`live`), else the newest save's
+    /// share as the game's save menu shows it.
     pub percent: Option<f32>,
+    /// `percent` comes from the running game, not a save.
+    pub live: bool,
     /// The save it comes from (the game's own title for it) and when it was written.
     pub save: String,
     pub when: String,

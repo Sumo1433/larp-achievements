@@ -114,9 +114,10 @@ fn main() {
         settings: achievements::settings::view(&Config::default(), lang, 2, "", false),
         hundred: ui::HundredView {
             percent: Some(56.43),
+            live: false,
             save: "Autosave".into(),
             when: i18n::date(lang, 1_765_400_000),
-            goals: achievements::saves::checklist(&p, lang),
+            goals: achievements::saves::checklist(&p, lang, &HashMap::new()),
         },
         // long after opening: everything at rest
         motion: ui::Motion {
